@@ -1,0 +1,76 @@
+/**
+ * Side-effect-free MCP server factory. Each instance is bound to one
+ * credential resolver; in gateway mode a fresh instance is created per HTTP
+ * request so callers never share credentials.
+ */
+
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ServerConfig } from './config.js';
+import type { CredentialResolver } from './credentials.js';
+import { formatToolError, InkyApiError } from './errors.js';
+import { InkyClient, type ClientDeps } from './client.js';
+import { logger } from './utils/logger.js';
+import { fitToBudget, type ToolContext } from './tools/common.js';
+import { getTools } from './tools/index.js';
+
+export const SERVER_NAME = 'inky-mcp';
+export const SERVER_VERSION = '0.1.0';
+
+export interface CreateServerOptions {
+  config: ServerConfig;
+  resolveCredentials: CredentialResolver;
+  /** Test hook: inject fetch/sleep into the INKY client. */
+  clientDeps?: ClientDeps;
+}
+
+const INSTRUCTIONS =
+  'Read-only tools for the INKY Phish Fence External API (v1). Start with inky_test_connection, ' +
+  'use inky_usage_get / inky_usage_history for billable mailbox counts, inky_teams_find for estate discovery, ' +
+  'then optional beta reads (messages, statistics, reported mail, lists, VIPs, admins, billable users). ' +
+  'Message bodies are never available; results are paged with next_cursor. No write or remediation tools.';
+
+export function createMcpServer(options: CreateServerOptions): McpServer {
+  const { config, resolveCredentials, clientDeps } = options;
+  const server = new McpServer(
+    { name: SERVER_NAME, version: SERVER_VERSION },
+    { instructions: INSTRUCTIONS, capabilities: { logging: {} } },
+  );
+
+  const ctx: ToolContext = {
+    config,
+    client: () => new InkyClient(resolveCredentials(), config, clientDeps),
+  };
+
+  for (const tool of getTools()) {
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: {
+          title: tool.title,
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: true,
+        },
+      },
+      async (args: Record<string, unknown>): Promise<CallToolResult> => {
+        const started = Date.now();
+        try {
+          const result = await tool.handler(args, ctx);
+          logger.debug('Tool call ok', { tool: tool.name, ms: Date.now() - started });
+          return { content: [{ type: 'text', text: fitToBudget(result, config.maxOutputChars) }] };
+        } catch (error) {
+          const code = error instanceof InkyApiError ? error.code : (error as Error)?.name;
+          logger.warn('Tool call failed', { tool: tool.name, code, ms: Date.now() - started });
+          return { content: [{ type: 'text', text: formatToolError(error) }], isError: true };
+        }
+      },
+    );
+  }
+
+  return server;
+}

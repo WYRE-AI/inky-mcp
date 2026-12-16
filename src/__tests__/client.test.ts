@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { InkyClient, buildPath, encodeSegment } from '../client.js';
+import { InkyApiError, MissingCredentialsError, RequestRejectedError } from '../errors.js';
+import { EU_CREDS, TEST_KEY, mockFetch, testConfig } from './helpers.js';
+
+describe('path encoding', () => {
+  it('encodes dynamic segments and refuses dot-segments / controls', () => {
+    expect(encodeSegment('a/b', 'id')).toBe('a%2Fb');
+    expect(buildPath`/v1/teams/${['team_id', 't1']}/x`).toBe('/v1/teams/t1/x');
+    expect(() => encodeSegment('.', 'id')).toThrow(RequestRejectedError);
+    expect(() => encodeSegment('..\n', 'id')).toThrow(RequestRejectedError);
+  });
+});
+
+describe('InkyClient', () => {
+  it('sends X-API-Key only to the configured origin and never follows redirects', async () => {
+    const { fetch, requests } = mockFetch((url) => {
+      if (url.pathname === '/v1/me') {
+        return new Response(JSON.stringify({ teamid: 't' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-request-id': 'r1' },
+        });
+      }
+      return new Response(null, { status: 302, headers: { location: 'https://evil.example/steal' } });
+    });
+    const client = new InkyClient(EU_CREDS, testConfig(), { fetch });
+    const me = await client.get('/v1/me');
+    expect(me.requestId).toBe('r1');
+    expect(requests[0].headers['x-api-key']).toBe(TEST_KEY);
+    expect(requests[0].url.origin).toBe('https://api.eu.inkyphishfence.com');
+    expect(requests[0].redirect).toBe('manual');
+
+    await expect(client.get('/v1/teams')).rejects.toMatchObject({ code: 'UNEXPECTED_REDIRECT' });
+  });
+
+  it('refuses paths that escape the origin and unauthenticated calls without a key when required', async () => {
+    const client = new InkyClient({ baseUrl: EU_CREDS.baseUrl, region: 'eu' }, testConfig(), {
+      fetch: mockFetch(() => new Response('{}')).fetch,
+    });
+    await expect(client.get('/v1/me')).rejects.toBeInstanceOf(MissingCredentialsError);
+    expect(() => client.resolveUrl('https://evil.example/')).toThrow(RequestRejectedError);
+    expect(() => client.resolveUrl('//evil.example/')).toThrow(RequestRejectedError);
+  });
+
+  it('maps error envelopes and retries 429 with Retry-After', async () => {
+    let hits = 0;
+    const { fetch, requests } = mockFetch(() => {
+      hits += 1;
+      if (hits === 1) {
+        return new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'slow down' } }), {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '0' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const sleeps: number[] = [];
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 2 }), {
+      fetch,
+      sleep: async (ms) => void sleeps.push(ms),
+    });
+    const res = await client.get<{ ok: boolean }>('/v1/usage');
+    expect(res.data.ok).toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(sleeps[0]).toBe(0);
+  });
+
+  it('does not retry POLLED_TOO_SOON', async () => {
+    const { fetch } = mockFetch(() =>
+      new Response(JSON.stringify({ error: { code: 'POLLED_TOO_SOON', message: 'wait' } }), {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': '1' },
+      }),
+    );
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 3 }), { fetch });
+    await expect(client.get('/beta/reported_mail')).rejects.toMatchObject({
+      code: 'POLLED_TOO_SOON',
+    } satisfies Partial<InkyApiError>);
+  });
+
+  it('never logs the API key in thrown messages', async () => {
+    const { fetch } = mockFetch(() =>
+      new Response(JSON.stringify({ error: { code: 'INVALID_API_KEY', message: `bad ${TEST_KEY}` } }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const client = new InkyClient(EU_CREDS, testConfig(), { fetch });
+    try {
+      await client.get('/v1/me');
+      expect.unreachable();
+    } catch (error) {
+      expect((error as Error).message).not.toContain(TEST_KEY);
+      expect((error as Error).message).toContain('[redacted]');
+    }
+  });
+});

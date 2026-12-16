@@ -1,0 +1,171 @@
+{
+  "vendor": "inky",
+  "pr": null,
+  "status": "pending-jev",
+  "jev_model": null,
+  "method": "TypeSafe Jev (api.typesafe.ai/v1/systemone) with per-tool Choice question (read/write/admin). Not run: TYPESAFE_API_KEY was not available in this environment; Infisical unreachable. Do not guess tiers; do not default unclassified tools to admin.",
+  "blocker": "Jev/TypeSafe not reachable with credentials in this agent environment. Re-run classification when TYPESAFE_API_KEY is available and replace pending-jev entries before catalog visibility.",
+  "tools": [
+    {
+      "name": "inky_status",
+      "description": "Show MCP server INKY configuration and unauthenticated GET /v1/status reachability.",
+      "endpoint": "GET /v1/status",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_test_connection",
+      "description": "Validate API key via GET /v1/me; report scope, permissions, expiry.",
+      "endpoint": "GET /v1/me",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_teams_list",
+      "description": "List teams and organization nodes visible to the API key.",
+      "endpoint": "GET /v1/teams",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_teams_get",
+      "description": "Get one team or organization node by team_id.",
+      "endpoint": "GET /v1/teams/{team_id}",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_teams_find",
+      "description": "Client-side find teams by label, id, or protected domain.",
+      "endpoint": "GET /v1/teams (client filter)",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_usage_get",
+      "description": "Current billable mailbox snapshot; estate-wide total_billable_mailboxes plus per-team counts.",
+      "endpoint": "GET /v1/usage",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_usage_history",
+      "description": "Daily billable mailbox history; do not concatenate daily_totals across pages.",
+      "endpoint": "GET /v1/usage/history",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_billable_users_list",
+      "description": "Named users behind one team's billable count (PII); needs billable_users.read.",
+      "endpoint": "GET /beta/teams/{team_id}/billable_users",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_messages_search",
+      "description": "Search analysed inbound message records (beta; messages.read). No message bodies.",
+      "endpoint": "GET /beta/teams/{team_id}/messages",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_statistics_get",
+      "description": "Daily threat statistics for a team node (beta; statistics.read).",
+      "endpoint": "GET /beta/teams/{team_id}/statistics*",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_threat_summary",
+      "description": "Derived threat summary helper from statistics endpoints.",
+      "endpoint": "GET /beta/teams/{team_id}/statistics* (derived)",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_reported_mail_list",
+      "description": "List reported-mail investigation records (beta; reported_mail.read).",
+      "endpoint": "GET /beta/teams/{team_id}/reported_mail",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_reported_mail_get",
+      "description": "Get one reported-mail record.",
+      "endpoint": "GET /beta/teams/{team_id}/reported_mail/{record_id}",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_reported_mail_item_actions",
+      "description": "Preview available actions for a reported-mail item (read-shaped; no apply/remediate).",
+      "endpoint": "GET /beta/.../actions",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_allow_list_list",
+      "description": "List allow-list rules (beta; allow_list.read).",
+      "endpoint": "GET /beta/.../allow_list",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_allow_list_get",
+      "description": "Get one allow-list rule.",
+      "endpoint": "GET /beta/teams/{team_id}/allow_list/{entry_id}",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_block_list_list",
+      "description": "List block-list rules (beta; block_list.read).",
+      "endpoint": "GET /beta/.../block_list",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_block_list_get",
+      "description": "Get one block-list rule.",
+      "endpoint": "GET /beta/teams/{team_id}/block_list/{entry_id}",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_vips_list",
+      "description": "List VIP spoofing-protection entries (beta; vips.read).",
+      "endpoint": "GET /beta/.../vips",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_vips_get",
+      "description": "Get one VIP entry.",
+      "endpoint": "GET /beta/teams/{team_id}/vips/{entry_id}",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_admins_list",
+      "description": "List console admin grants (beta; admins.read).",
+      "endpoint": "GET /beta/.../admins",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_admins_get",
+      "description": "Get one admin grant on a team.",
+      "endpoint": "GET /beta/teams/{team_id}/admins/{email}",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    },
+    {
+      "name": "inky_result_types_list",
+      "description": "Catalog of verdict codes used by allow/block lists.",
+      "endpoint": "GET /beta/result_types",
+      "jev_tier": "pending-jev",
+      "jev_status": "pending-jev"
+    }
+  ]
+}

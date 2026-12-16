@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.git
+.github
+.env
+.env.*
+*.md
+!README.md
+src/__tests__
+vitest.config.ts
+.tsbuildinfo
+*.log
+.DS_Store

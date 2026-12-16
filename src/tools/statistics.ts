@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { buildPath } from "../client.js";
-import { dateSchema, defineTool, reject, teamIdSchema } from "./common.js";
+import { dateSchema, defineUntieredTool, reject, teamIdSchema } from "./common.js";
 
 interface StatisticsResponse {
   team_id: string;
@@ -63,7 +63,7 @@ export function aggregateReasons(rows: ReasonStatisticsResponse["reasons"]) {
   return [...map.values()].sort((a, b) => b.count - a.count);
 }
 
-export const statisticsTool = defineTool({
+export const statisticsTool = defineUntieredTool({
   name: "inky_statistics_get",
   title: "Get INKY daily statistics",
   domain: "statistics",
@@ -127,7 +127,7 @@ export const statisticsTool = defineTool({
   },
 });
 
-export const threatSummaryTool = defineTool({
+export const threatSummaryTool = defineUntieredTool({
   name: "inky_threat_summary",
   title: "Summarize INKY threats for a team",
   domain: "statistics",

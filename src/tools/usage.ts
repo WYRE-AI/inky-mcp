@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cursorSchema, dateSchema, defineTool, limitSchema, pageInfo, reject, type Pagination } from "./common.js";
+import { cursorSchema, dateSchema, defineUntieredTool, limitSchema, pageInfo, reject, type Pagination } from "./common.js";
 
 interface UsageResponse {
   data_as_of: string;
@@ -19,7 +19,7 @@ interface UsageHistoryResponse {
   teams: Array<{ team_id: string; team_name: string; daily: Array<{ date: string; billable_mailbox_count: number }> }>;
 }
 
-export const usageGetTool = defineTool({
+export const usageGetTool = defineUntieredTool({
   name: "inky_usage_get",
   title: "Get INKY billable usage",
   domain: "usage",
@@ -41,7 +41,7 @@ export const usageGetTool = defineTool({
   },
 });
 
-export const usageHistoryTool = defineTool({
+export const usageHistoryTool = defineUntieredTool({
   name: "inky_usage_history",
   title: "Get INKY usage history",
   domain: "usage",

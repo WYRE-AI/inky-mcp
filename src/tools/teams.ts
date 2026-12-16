@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { buildPath } from "../client.js";
-import { capList, compact, cursorSchema, defineTool, limitSchema, pageInfo, teamIdSchema, type Pagination } from "./common.js";
+import { capList, compact, cursorSchema, defineUntieredTool, limitSchema, pageInfo, teamIdSchema, type Pagination } from "./common.js";
 
 export interface TeamDetail {
   team_id: string;
@@ -32,7 +32,7 @@ export function projectTeam(team: TeamDetail, maxDomains = 25): Record<string, u
   });
 }
 
-export const teamsListTool = defineTool({
+export const teamsListTool = defineUntieredTool({
   name: "inky_teams_list",
   title: "List INKY teams",
   domain: "teams",
@@ -49,7 +49,7 @@ export const teamsListTool = defineTool({
   },
 });
 
-export const teamsFindTool = defineTool({
+export const teamsFindTool = defineUntieredTool({
   name: "inky_teams_find",
   title: "Find INKY team by name or domain",
   domain: "teams",
@@ -107,7 +107,7 @@ export const teamsFindTool = defineTool({
   },
 });
 
-export const teamsGetTool = defineTool({
+export const teamsGetTool = defineUntieredTool({
   name: "inky_teams_get",
   title: "Get INKY team",
   domain: "teams",

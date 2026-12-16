@@ -1,7 +1,7 @@
-import { z, type ZodRawShape } from "zod";
-import type { ServerConfig } from "../config.js";
-import type { InkyClient } from "../client.js";
-import { RequestRejectedError } from "../errors.js";
+import { z, type ZodRawShape } from 'zod';
+import type { ServerConfig, ToolTier } from '../config.js';
+import type { InkyClient } from '../client.js';
+import { RequestRejectedError } from '../errors.js';
 
 export type Domain =
   | 'account'
@@ -26,12 +26,21 @@ export interface ToolDefinition<S extends ZodRawShape = ZodRawShape> {
   title: string;
   description: string;
   domain: Domain;
+  /** Conduit / Jev access tier. All v1 handlers remain read-only. */
+  tier: ToolTier;
   inputSchema: S;
   handler: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<unknown>;
 }
 
 /** Identity helper that keeps handler argument types tied to the schema. */
 export function defineTool<S extends ZodRawShape>(tool: ToolDefinition<S>): ToolDefinition<S> {
+  return tool;
+}
+
+/** Tool shape before Jev tiers are applied in tools/index.ts. */
+export type UntieredToolDefinition<S extends ZodRawShape = ZodRawShape> = Omit<ToolDefinition<S>, 'tier'>;
+
+export function defineUntieredTool<S extends ZodRawShape>(tool: UntieredToolDefinition<S>): UntieredToolDefinition<S> {
   return tool;
 }
 

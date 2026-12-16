@@ -6,7 +6,7 @@
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { ServerConfig } from './config.js';
+import { parseToolTiers, type ServerConfig, type ToolTier } from './config.js';
 import type { CredentialResolver } from './credentials.js';
 import { formatToolError, InkyApiError } from './errors.js';
 import { InkyClient, type ClientDeps } from './client.js';
@@ -20,6 +20,8 @@ export const SERVER_VERSION = '0.1.0';
 export interface CreateServerOptions {
   config: ServerConfig;
   resolveCredentials: CredentialResolver;
+  /** Enabled Conduit/Jev tiers for this server instance. Defaults to INKY_TOOL_TIERS. */
+  enabledTiers?: ReadonlySet<ToolTier>;
   /** Test hook: inject fetch/sleep into the INKY client. */
   clientDeps?: ClientDeps;
 }
@@ -28,10 +30,12 @@ const INSTRUCTIONS =
   'Read-only tools for the INKY Phish Fence External API (v1). Start with inky_test_connection, ' +
   'use inky_usage_get / inky_usage_history for billable mailbox counts, inky_teams_find for estate discovery, ' +
   'then optional beta reads (messages, statistics, reported mail, lists, VIPs, admins, billable users). ' +
-  'Message bodies are never available; results are paged with next_cursor. No write or remediation tools.';
+  'Message bodies are never available; results are paged with next_cursor. No write or remediation tools. ' +
+  'Tool access tiers follow TypeSafe Jev (read vs admin for sensitive reads).';
 
 export function createMcpServer(options: CreateServerOptions): McpServer {
   const { config, resolveCredentials, clientDeps } = options;
+  const enabledTiers = options.enabledTiers ?? parseToolTiers(process.env.INKY_TOOL_TIERS);
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { instructions: INSTRUCTIONS, capabilities: { logging: {} } },
@@ -42,7 +46,7 @@ export function createMcpServer(options: CreateServerOptions): McpServer {
     client: () => new InkyClient(resolveCredentials(), config, clientDeps),
   };
 
-  for (const tool of getTools()) {
+  for (const tool of getTools(enabledTiers)) {
     server.registerTool(
       tool.name,
       {
@@ -56,16 +60,19 @@ export function createMcpServer(options: CreateServerOptions): McpServer {
           idempotentHint: true,
           openWorldHint: true,
         },
+        _meta: {
+          'wyre/tier': tool.tier,
+        },
       },
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
         const started = Date.now();
         try {
           const result = await tool.handler(args, ctx);
-          logger.debug('Tool call ok', { tool: tool.name, ms: Date.now() - started });
+          logger.debug('Tool call ok', { tool: tool.name, tier: tool.tier, ms: Date.now() - started });
           return { content: [{ type: 'text', text: fitToBudget(result, config.maxOutputChars) }] };
         } catch (error) {
           const code = error instanceof InkyApiError ? error.code : (error as Error)?.name;
-          logger.warn('Tool call failed', { tool: tool.name, code, ms: Date.now() - started });
+          logger.warn('Tool call failed', { tool: tool.name, tier: tool.tier, code, ms: Date.now() - started });
           return { content: [{ type: 'text', text: formatToolError(error) }], isError: true };
         }
       },

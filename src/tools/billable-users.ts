@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { buildPath } from '../client.js';
-import { compact, cursorSchema, defineTool, limitSchema, pageInfo, teamIdSchema, type Pagination } from './common.js';
+import { compact, cursorSchema, defineUntieredTool, limitSchema, pageInfo, teamIdSchema, type Pagination } from './common.js';
 
 interface BillableUser {
   email?: string | null;
@@ -23,7 +23,7 @@ interface BillableUsersResponse {
   pagination: Pagination;
 }
 
-export const billableUsersListTool = defineTool({
+export const billableUsersListTool = defineUntieredTool({
   name: 'inky_billable_users_list',
   title: 'List INKY billable users',
   domain: 'usage',

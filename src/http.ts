@@ -14,7 +14,13 @@
 
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { ServerConfig } from './config.js';
+import {
+  narrowTiers,
+  parseToolTiers,
+  TOOL_TIERS_ENV,
+  TOOL_TIERS_HEADER,
+  type ServerConfig,
+} from './config.js';
 import {
   envCredentialResolver,
   fixedCredentialResolver,
@@ -145,12 +151,20 @@ function headerValue(value: string | string[] | undefined): string | undefined {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
 
+/** Raw tier header if present (even empty, which narrows to no tools); undefined if absent. */
+function tierHeader(req: IncomingMessage): string | undefined {
+  const raw = req.headers[TOOL_TIERS_HEADER];
+  if (raw === undefined) return undefined;
+  return Array.isArray(raw) ? raw.join(',') : raw;
+}
+
 export async function startHttpServer(options: HttpOptions): Promise<HttpServer> {
   const env = options.env ?? process.env;
   const { config, clientDeps } = options;
   const { secret: s2sSecret, insecureDev } = resolveS2sSecret(env);
   if (insecureDev) logger.error(INSECURE_DEV_WARNING);
 
+  const configuredTiers = parseToolTiers(env[TOOL_TIERS_ENV]);
   const host = resolveListenHost(s2sSecret, env);
   const port = resolvePort(env);
   const gatewayMode = (env.AUTH_MODE ?? 'env').trim().toLowerCase() === 'gateway';
@@ -224,7 +238,21 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
       return;
     }
 
-    const server = createMcpServer({ config, resolveCredentials: resolver, clientDeps });
+    const requested = tierHeader(req);
+    const enabledTiers = narrowTiers(configuredTiers, requested);
+    if (requested !== undefined && enabledTiers.size < configuredTiers.size) {
+      logger.debug('Tool tiers narrowed by header', {
+        configured: [...configuredTiers],
+        effective: [...enabledTiers],
+      });
+    }
+
+    const server = createMcpServer({
+      config,
+      resolveCredentials: resolver,
+      enabledTiers,
+      clientDeps,
+    });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

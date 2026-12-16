@@ -1,4 +1,4 @@
-import { defineTool } from './common.js';
+import { defineUntieredTool } from './common.js';
 
 interface MeResponse {
   teamid: string;
@@ -25,7 +25,7 @@ const PERMISSION_TOOLS: Record<string, string[]> = {
   billable_users: ['inky_billable_users_list'],
 };
 
-export const statusTool = defineTool({
+export const statusTool = defineUntieredTool({
   name: 'inky_status',
   title: 'INKY server status',
   domain: 'account',
@@ -52,7 +52,7 @@ export const statusTool = defineTool({
   },
 });
 
-export const testConnectionTool = defineTool({
+export const testConnectionTool = defineUntieredTool({
   name: 'inky_test_connection',
   title: 'Validate INKY API key',
   domain: 'account',

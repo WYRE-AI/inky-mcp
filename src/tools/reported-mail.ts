@@ -6,7 +6,7 @@ import {
   compact,
   cursorSchema,
   dateTimeSchema,
-  defineTool,
+  defineUntieredTool,
   limitSchema,
   opaqueIdSchema,
   pageInfo,
@@ -120,7 +120,7 @@ export function projectRecord(record: ReportedMailRecord, maxItems: number): Rec
   });
 }
 
-export const reportedMailListTool = defineTool({
+export const reportedMailListTool = defineUntieredTool({
   name: "inky_reported_mail_list",
   title: "List INKY reported mail",
   domain: "reported_mail",
@@ -166,7 +166,7 @@ export const reportedMailListTool = defineTool({
   },
 });
 
-export const reportedMailGetTool = defineTool({
+export const reportedMailGetTool = defineUntieredTool({
   name: "inky_reported_mail_get",
   title: "Get INKY reported-mail record",
   domain: "reported_mail",
@@ -185,7 +185,7 @@ export const reportedMailGetTool = defineTool({
   },
 });
 
-export const reportedMailItemActionsTool = defineTool({
+export const reportedMailItemActionsTool = defineUntieredTool({
   name: "inky_reported_mail_item_actions",
   title: "List actions for a reported item",
   domain: "reported_mail",

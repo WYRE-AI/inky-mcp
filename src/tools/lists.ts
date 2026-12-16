@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { buildPath } from "../client.js";
-import { compact, cursorSchema, defineTool, emailSchema, limitSchema, opaqueIdSchema, pageInfo, reject, teamIdSchema, type Pagination } from "./common.js";
+import { compact, cursorSchema, defineUntieredTool, emailSchema, limitSchema, opaqueIdSchema, pageInfo, reject, teamIdSchema, type Pagination } from "./common.js";
 
 type Entry = Record<string, unknown>;
 
@@ -25,7 +25,7 @@ function entriesResult(scope: string, key: string, rows: Entry[] | undefined, pa
   return { scope, ...pageInfo(pagination, list.length), [key]: list.map((e) => compact(e)) };
 }
 
-export const allowListListTool = defineTool({
+export const allowListListTool = defineUntieredTool({
   name: "inky_allow_list_list",
   title: "List INKY allow-list rules",
   domain: "allow_block",
@@ -59,7 +59,7 @@ export const allowListListTool = defineTool({
   },
 });
 
-export const allowListGetTool = defineTool({
+export const allowListGetTool = defineUntieredTool({
   name: "inky_allow_list_get",
   title: "Get INKY allow-list rule",
   domain: "allow_block",
@@ -71,7 +71,7 @@ export const allowListGetTool = defineTool({
   },
 });
 
-export const blockListListTool = defineTool({
+export const blockListListTool = defineUntieredTool({
   name: "inky_block_list_list",
   title: "List INKY block-list rules",
   domain: "allow_block",
@@ -110,7 +110,7 @@ export const blockListListTool = defineTool({
   },
 });
 
-export const blockListGetTool = defineTool({
+export const blockListGetTool = defineUntieredTool({
   name: "inky_block_list_get",
   title: "Get INKY block-list rule",
   domain: "allow_block",
@@ -122,7 +122,7 @@ export const blockListGetTool = defineTool({
   },
 });
 
-export const vipsListTool = defineTool({
+export const vipsListTool = defineUntieredTool({
   name: "inky_vips_list",
   title: "List INKY VIPs",
   domain: "vips",
@@ -149,7 +149,7 @@ export const vipsListTool = defineTool({
   },
 });
 
-export const vipsGetTool = defineTool({
+export const vipsGetTool = defineUntieredTool({
   name: "inky_vips_get",
   title: "Get INKY VIP",
   domain: "vips",
@@ -161,7 +161,7 @@ export const vipsGetTool = defineTool({
   },
 });
 
-export const adminsListTool = defineTool({
+export const adminsListTool = defineUntieredTool({
   name: "inky_admins_list",
   title: "List INKY console admins",
   domain: "admins",
@@ -188,7 +188,7 @@ export const adminsListTool = defineTool({
   },
 });
 
-export const adminsGetTool = defineTool({
+export const adminsGetTool = defineUntieredTool({
   name: "inky_admins_get",
   title: "Get INKY admin on a team",
   domain: "admins",
@@ -206,7 +206,7 @@ export const adminsGetTool = defineTool({
   },
 });
 
-export const resultTypesTool = defineTool({
+export const resultTypesTool = defineUntieredTool({
   name: "inky_result_types_list",
   title: "List INKY verdict types",
   domain: "reference",

@@ -6,7 +6,7 @@ import {
   compact,
   cursorSchema,
   dateTimeSchema,
-  defineTool,
+  defineUntieredTool,
   emailSchema,
   limitSchema,
   pageInfo,
@@ -110,7 +110,7 @@ export function projectMessage(m: MessageRecord, detail: boolean): Record<string
   };
 }
 
-export const messagesSearchTool = defineTool({
+export const messagesSearchTool = defineUntieredTool({
   name: "inky_messages_search",
   title: "Search INKY messages",
   domain: "messages",

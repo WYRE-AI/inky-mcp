@@ -47,6 +47,7 @@ ENV MCP_TRANSPORT=http
 ENV MCP_HTTP_PORT=8080
 ENV MCP_HTTP_HOST=0.0.0.0
 ENV AUTH_MODE=gateway
+ENV INKY_TOOL_TIERS=read,admin
 
 CMD ["node", "dist/http.js"]
 

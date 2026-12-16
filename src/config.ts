@@ -3,7 +3,59 @@
  *
  * Region selects a fixed INKY origin (us | eu). Free-form base URLs are never
  * accepted. INKY_TEST_BASE_URL is loopback-only for mocked tests.
+ *
+ * Tool tiers follow Conduit fleet conventions (foundu-mcp): INKY_TOOL_TIERS
+ * plus optional X-Conduit-Tool-Tiers narrowing. Ratings come from TypeSafe Jev.
  */
+
+/** Jev / Conduit access tiers. v1 tools are all read-only; admin marks sensitive reads. */
+export type ToolTier = 'read' | 'admin';
+
+export const ALL_TIERS: readonly ToolTier[] = ['read', 'admin'];
+
+/** Default: expose every classified tool. Conduit may narrow per request. */
+export const DEFAULT_TIERS: readonly ToolTier[] = ['read', 'admin'];
+
+export const TOOL_TIERS_ENV = 'INKY_TOOL_TIERS';
+
+/** Header Conduit may send to narrow (never widen) enabled tiers for one request. */
+export const TOOL_TIERS_HEADER = 'x-conduit-tool-tiers';
+
+/**
+ * Parses INKY_TOOL_TIERS. Unset or blank means DEFAULT_TIERS. An unknown
+ * value throws so a typo fails loudly at startup.
+ */
+export function parseToolTiers(raw: string | undefined): ReadonlySet<ToolTier> {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return new Set(DEFAULT_TIERS);
+  const tiers = new Set<ToolTier>();
+  for (const part of trimmed.split(',')) {
+    const value = part.trim().toLowerCase();
+    if (!value) continue;
+    if (!(ALL_TIERS as readonly string[]).includes(value)) {
+      throw new Error(`Invalid ${TOOL_TIERS_ENV} entry "${value}". Allowed: ${ALL_TIERS.join(', ')}.`);
+    }
+    tiers.add(value as ToolTier);
+  }
+  if (tiers.size === 0) return new Set(DEFAULT_TIERS);
+  return tiers;
+}
+
+/**
+ * Intersects configured tiers with a per-request header. Unknown or
+ * not-configured entries are dropped. A present header that names no
+ * configured tier (including empty) yields an empty set.
+ */
+export function narrowTiers(configured: ReadonlySet<ToolTier>, header: string | undefined): ReadonlySet<ToolTier> {
+  if (header === undefined) return configured;
+  const requested = new Set(
+    header
+      .split(',')
+      .map((p) => p.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  return new Set(ALL_TIERS.filter((t) => configured.has(t) && requested.has(t)));
+}
 
 export const INKY_REGIONS = {
   us: 'https://api.inkyphishfence.com',

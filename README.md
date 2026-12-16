@@ -32,7 +32,7 @@ Copy `.env.example` for stdio / env mode. Generate a real `CONDUIT_S2S_SECRET` w
 
 ## Tool tiers
 
-Classification is recorded in [`tiers/inky-jev-tiers.json`](tiers/inky-jev-tiers.json). Tiers must come from TypeSafe **Jev**; unclassified tools must not default to admin.
+Classification is recorded in [`tiers/inky-jev-tiers.json`](tiers/inky-jev-tiers.json) (`classified-jev`, model `jev-latest`, 2026-12-16). Runtime metadata matches those ratings (`wyre/tier` on each tool; `INKY_TOOL_TIERS` + `X-Conduit-Tool-Tiers` narrowing). Unclassified tools must not default to admin.
 
 ## Out of scope (v1)
 

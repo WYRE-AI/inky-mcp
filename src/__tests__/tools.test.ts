@@ -287,6 +287,67 @@ describe('fitToBudget', () => {
     }
   });
 
+  it('prefers the complete omitted_records envelope when it fits (monotonic)', () => {
+    // build(total) drops continuation fields and can fit when build(total-1) does not.
+    const records = Array.from({ length: 77 }, (_, i) => ({
+      record_id: `r${String(i).padStart(4, '0')}`,
+      team_id: 't',
+      pad: 'p'.repeat(80),
+    }));
+    const text = fitToBudget(
+      {
+        returned: 77,
+        has_more: false,
+        next_cursor: null,
+        poll_from: '2026-12-18T00:00:00Z',
+        records,
+      },
+      5_000,
+    );
+    expect(text.length).toBeLessThanOrEqual(5_000);
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const omitted = (parsed.omitted_records as unknown[]) ?? [];
+    // If every id was dropped from the page, the complete recovery list should be preferred.
+    if ((parsed.records as unknown[])?.length === 0) {
+      expect(omitted.length).toBe(77);
+      expect(parsed.omitted_records_truncated).toBeUndefined();
+      expect(parsed.omitted_count).toBe(77);
+    }
+  });
+
+  it('preserves collection/count summary when a non-records page empties', () => {
+    const messages = Array.from({ length: 30 }, (_, i) => ({
+      message_id: `m${i}`,
+      subject: 's'.repeat(300),
+      body: 'b'.repeat(300),
+    }));
+    const text = fitToBudget(
+      {
+        returned: 30,
+        has_more: true,
+        next_cursor: 'cursor-next',
+        messages,
+      },
+      800,
+    );
+    expect(text.length).toBeLessThanOrEqual(800);
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed.delivery_incomplete).toBe(true);
+    if ((parsed.messages as unknown[] | undefined)?.length === 0 || parsed.messages === undefined) {
+      // Terminal envelope: keep which collection overflowed and how many rows were omitted.
+      expect(parsed.truncated_field ?? (parsed.output_truncated as { field?: string })?.field).toBe('messages');
+      expect(typeof (parsed.omitted_count ?? (parsed.output_truncated as { omitted?: number })?.omitted)).toBe(
+        'number',
+      );
+      expect(
+        (parsed.omitted_count ?? (parsed.output_truncated as { omitted?: number })?.omitted) as number,
+      ).toBeGreaterThan(0);
+    } else {
+      expect((parsed.output_truncated as { field?: string }).field).toBe('messages');
+      expect((parsed.output_truncated as { omitted?: number }).omitted).toBeGreaterThan(0);
+    }
+  });
+
   it('does not rewrite returned when trimming a sibling series (daily_totals)', () => {
     const daily = Array.from({ length: 50 }, (_, i) => ({
       date: `2026-01-${String(i + 1).padStart(2, '0')}`,

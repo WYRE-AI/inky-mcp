@@ -144,10 +144,15 @@ function truncationEnvelope(message: string, meta?: Record<string, unknown>): st
 
 type OmittedRecordId = { team_id: string; record_id: string };
 
+function stringifyEnvelope(value: Record<string, unknown>): string {
+  return JSON.stringify(value, null, 2);
+}
+
 /**
- * Pack a recovery envelope that never exceeds `maxChars`. Prefers as many
- * `omitted_records` ids as fit; when the full list cannot fit, sets
- * `omitted_records_truncated` + continuation hint and keeps `omitted_count`.
+ * Terminal overflow when no truncatable arrays remain. For reported-mail,
+ * packs as many `omitted_records` ids as fit. For other tools, keeps the
+ * small `output_truncated` collection/count summary so callers can reconcile.
+ * Never exceeds `maxChars`.
  */
 function fitRecoveryEnvelope(obj: Record<string, unknown>, maxChars: number): string {
   const all: OmittedRecordId[] = Array.isArray(obj.omitted_records)
@@ -158,6 +163,50 @@ function fitRecoveryEnvelope(obj: Record<string, unknown>, maxChars: number): st
   const total = all.length;
   const continuation =
     "Rerun the list with a smaller limit so more omitted_records fit the output budget; fetch each delivered id via inky_reported_mail_get.";
+
+  // Non-reported-mail (or records with no extractable ids): preserve the
+  // truncation summary (field + shown + omitted) instead of emitting
+  // omitted_count: 0 with an empty omitted_records list.
+  if (total === 0) {
+    const summary: Record<string, unknown> = {
+      delivery_incomplete: true,
+      error: {
+        code: "OUTPUT_TOO_LARGE",
+        message: "Result exceeded INKY_MAX_OUTPUT_CHARS after emptying truncatable arrays.",
+      },
+    };
+    if (obj.poll_from_withheld === true) summary.poll_from_withheld = true;
+    if (obj.output_truncated && typeof obj.output_truncated === "object") {
+      const ot = obj.output_truncated as { field?: unknown; shown?: unknown; omitted?: unknown; note?: unknown };
+      summary.output_truncated = {
+        field: ot.field,
+        shown: ot.shown,
+        omitted: ot.omitted,
+        note: ot.note,
+      };
+      if (typeof ot.field === "string") summary.truncated_field = ot.field;
+      if (typeof ot.omitted === "number") summary.omitted_count = ot.omitted;
+    }
+    let text = stringifyEnvelope(summary);
+    if (text.length <= maxChars) return text;
+    // Drop the longer note first; keep field/count for reconcile.
+    if (summary.output_truncated && typeof summary.output_truncated === "object") {
+      const ot = { ...(summary.output_truncated as Record<string, unknown>) };
+      delete ot.note;
+      summary.output_truncated = ot;
+      text = stringifyEnvelope(summary);
+      if (text.length <= maxChars) return text;
+    }
+    const minimal = {
+      delivery_incomplete: true,
+      error: { code: "OUTPUT_TOO_LARGE", message: "Result exceeded INKY_MAX_OUTPUT_CHARS." },
+      truncated_field: summary.truncated_field,
+      omitted_count: summary.omitted_count,
+    };
+    text = stringifyEnvelope(minimal);
+    if (text.length <= maxChars) return text;
+    return truncationEnvelope("Result exceeded INKY_MAX_OUTPUT_CHARS and could not be shortened safely.");
+  }
 
   const build = (keep: number): Record<string, unknown> => {
     const truncated = keep < total;
@@ -181,14 +230,20 @@ function fitRecoveryEnvelope(obj: Record<string, unknown>, maxChars: number): st
     };
   };
 
-  // Binary search the largest prefix of omitted_records that fits.
+  // Complete envelope first: build(total) drops continuation fields, so sizes
+  // are not monotonic with truncated prefixes. Prefer the full id list when it fits.
+  const complete = build(total);
+  let text = stringifyEnvelope(complete);
+  if (text.length <= maxChars) return text;
+
+  // Otherwise search only truncated prefixes (0..total-1), where metadata is consistent.
   let lo = 0;
-  let hi = total;
+  let hi = total - 1;
   let best = build(0);
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
     const candidate = build(mid);
-    const text = JSON.stringify(candidate, null, 2);
+    text = stringifyEnvelope(candidate);
     if (text.length <= maxChars) {
       best = candidate;
       lo = mid + 1;
@@ -196,7 +251,7 @@ function fitRecoveryEnvelope(obj: Record<string, unknown>, maxChars: number): st
       hi = mid - 1;
     }
   }
-  let text = JSON.stringify(best, null, 2);
+  text = stringifyEnvelope(best);
   if (text.length <= maxChars) return text;
 
   // Even zero ids overflow (tiny budget): drop optional metadata.
@@ -205,10 +260,10 @@ function fitRecoveryEnvelope(obj: Record<string, unknown>, maxChars: number): st
     error: { code: "OUTPUT_TOO_LARGE", message: "Result exceeded INKY_MAX_OUTPUT_CHARS." },
     omitted_count: total,
     omitted_records: [] as OmittedRecordId[],
-    omitted_records_truncated: total > 0,
-    omitted_records_continuation: total > 0 ? continuation : undefined,
+    omitted_records_truncated: true,
+    omitted_records_continuation: continuation,
   };
-  text = JSON.stringify(minimal, null, 2);
+  text = stringifyEnvelope(minimal);
   if (text.length <= maxChars) return text;
   return truncationEnvelope("Result exceeded INKY_MAX_OUTPUT_CHARS and could not be shortened safely.");
 }
@@ -284,7 +339,9 @@ export function fitToBudget(result: unknown, maxChars: number): string {
       shown,
       omitted: originalCount - shown,
       note:
-        "Partial page delivery. Do not advance poll_from or treat next_cursor as covering omitted rows. Retry with a smaller limit or narrower filters, or fetch omitted_records via inky_reported_mail_get.",
+        field === "records"
+          ? "Partial page delivery. Do not advance poll_from or treat next_cursor as covering omitted rows. Retry with a smaller limit or narrower filters, or fetch omitted_records via inky_reported_mail_get."
+          : "Partial page delivery. Do not advance cursors past omitted rows. Retry with a smaller limit or narrower filters.",
     };
   };
 

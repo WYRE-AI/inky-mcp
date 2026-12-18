@@ -2,16 +2,14 @@
  * HTTP transport fail-closed auth (gorelo-mcp / foundu-mcp parity).
  */
 
+import { execSync, spawn } from 'node:child_process';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
-import { pathToFileURL } from 'node:url';
-import { resolve } from 'node:path';
 import {
-  isHttpModuleEntrypoint,
   KNOWN_PLACEHOLDER_SECRETS,
   resolveListenHost,
   resolveS2sSecret,
@@ -20,6 +18,18 @@ import {
 } from '../http.js';
 import { signS2sHeader, verifyS2sHeader } from '../s2s-verify.js';
 import { json, mockFetch } from './helpers.js';
+
+/** Chunked request body with no Content-Length (exercises streaming overflow). */
+function chunkedBody(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(chunk);
+      controller.close();
+    },
+  });
+}
+
+type FetchInitWithDuplex = RequestInit & { duplex: 'half' };
 
 const SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const KEY_A = 'inky_ext_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAaaaaaa';
@@ -84,18 +94,10 @@ describe('startup guards', () => {
     expect(verifyS2sHeader(signS2sHeader(SECRET, Math.floor(Date.now() / 1000) - 3600), SECRET)).toBe(false);
     expect(verifyS2sHeader('garbage', SECRET)).toBe(false);
   });
-
-  it('isHttpModuleEntrypoint is true only when argv matches this module', () => {
-    const self = resolve('/workspace/src/http.ts');
-    const selfUrl = pathToFileURL(self).href;
-    expect(isHttpModuleEntrypoint(self, selfUrl)).toBe(true);
-    expect(isHttpModuleEntrypoint('/tmp/other.js', selfUrl)).toBe(false);
-    expect(isHttpModuleEntrypoint(undefined, selfUrl)).toBe(false);
-  });
 });
 
 describe('request body limits', () => {
-  it('returns 413 before closing when the body exceeds 1 MiB', async () => {
+  it('returns 413 for an oversized Content-Length body', async () => {
     const { base } = await start({ AUTH_MODE: 'gateway' });
     const oversized = Buffer.alloc(1024 * 1024 + 1, 0x61);
     const res = await fetch(`${base}/mcp`, {
@@ -108,12 +110,94 @@ describe('request body limits', () => {
       body: oversized,
     });
     expect(res.status).toBe(413);
-    const body = await res.json();
-    expect(body).toMatchObject({
+    expect(await res.json()).toMatchObject({
       jsonrpc: '2.0',
       error: { message: 'Request body too large' },
     });
   });
+
+  it('returns 413 for an oversized chunked body (streaming overflow path)', async () => {
+    const { base } = await start({ AUTH_MODE: 'gateway' });
+    const chunk = new Uint8Array(64 * 1024).fill(0x61);
+    const stream = chunkedBody(Array.from({ length: 20 }, () => chunk)); // 1.25 MiB
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-gateway-s2s': signS2sHeader(SECRET),
+        'x-inky-api-key': KEY_A,
+      },
+      duplex: 'half',
+      body: stream,
+    } as FetchInitWithDuplex);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({
+      jsonrpc: '2.0',
+      error: { message: 'Request body too large' },
+    });
+  });
+
+  it('accepts a within-limit chunked body (not rejected as too large)', async () => {
+    const { base } = await start({ AUTH_MODE: 'gateway' });
+    const payload = new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', method: 'ping', id: 1 }));
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-gateway-s2s': signS2sHeader(SECRET),
+        'x-inky-api-key': KEY_A,
+      },
+      duplex: 'half',
+      body: chunkedBody([payload]),
+    } as FetchInitWithDuplex);
+    expect(res.status).not.toBe(413);
+  });
+});
+
+describe('dist/http.js entrypoint smoke', () => {
+  it('starts a listener under node dist/http.js', async () => {
+    execSync('npm run build', { cwd: '/workspace', stdio: 'pipe' });
+
+    const port = 19080 + Math.floor(Math.random() * 1000);
+    const child = spawn(process.execPath, ['dist/http.js'], {
+      cwd: '/workspace',
+      env: {
+        ...process.env,
+        MCP_TRANSPORT: 'http',
+        MCP_ALLOW_INSECURE_DEV: '1',
+        MCP_HTTP_HOST: '127.0.0.1',
+        MCP_HTTP_PORT: String(port),
+        AUTH_MODE: 'env',
+        VITEST: '',
+      },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    const stderr: Buffer[] = [];
+    child.stderr?.on('data', (c: Buffer) => stderr.push(c));
+
+    let healthy = false;
+    try {
+      for (let i = 0; i < 50; i += 1) {
+        await new Promise((r) => setTimeout(r, 100));
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/health`);
+          if (res.status === 200) {
+            healthy = true;
+            break;
+          }
+        } catch {
+          // still starting
+        }
+      }
+    } finally {
+      child.kill('SIGKILL');
+      await Promise.race([
+        new Promise<void>((resolve) => child.once('exit', () => resolve())),
+        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+      ]);
+    }
+    expect(healthy, `stderr: ${Buffer.concat(stderr).toString()}`).toBe(true);
+  }, 60_000);
 });
 
 describe('HTTP endpoints', () => {

@@ -129,7 +129,8 @@ describe('core billing / estate tools', () => {
     expect(res.json?.scan_complete).toBe(true);
     expect(res.json?.matches_truncated).toBe(true);
     expect(res.json?.matches_omitted_by_max_results).toBe(5);
-    expect(String(res.json?.note)).toMatch(/Omitted 5/);
+    expect(res.json?.matches_seen).toBe(30);
+    expect(String(res.json?.note)).toMatch(/Returned 25 of 30/);
     await t.close();
   });
 
@@ -217,6 +218,31 @@ describe('fitToBudget', () => {
     expect(parsed.poll_from).toBeUndefined();
     expect(parsed.poll_from_withheld).toBe(true);
     expect((parsed.records as unknown[]).length).toBeLessThan(40);
+    expect(parsed.returned).toBe((parsed.records as unknown[]).length);
+  });
+
+  it('does not rewrite returned when trimming a sibling series (daily_totals)', () => {
+    const daily = Array.from({ length: 50 }, (_, i) => ({
+      date: `2026-01-${String(i + 1).padStart(2, '0')}`,
+      billable_mailbox_count: i,
+      pad: 'x'.repeat(80),
+    }));
+    const teams = [{ team_id: 't1', team_name: 'Acme', daily: [] as unknown[] }];
+    const text = fitToBudget(
+      {
+        returned: 1,
+        has_more: false,
+        next_cursor: null,
+        daily_totals_all_teams: daily,
+        teams,
+      },
+      3_000,
+    );
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect((parsed.output_truncated as { field?: string }).field).toBe('daily_totals_all_teams');
+    expect(parsed.returned).toBe(1);
+    expect((parsed.teams as unknown[]).length).toBe(1);
   });
 
   it('returns valid JSON when even an emptied array cannot fit', () => {
@@ -228,4 +254,5 @@ describe('fitToBudget', () => {
     expect(parsed.error?.code).toBe('OUTPUT_TOO_LARGE');
   });
 });
+
 

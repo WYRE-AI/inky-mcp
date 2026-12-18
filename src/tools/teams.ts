@@ -105,9 +105,11 @@ export const teamsFindTool = defineUntieredTool({
         break;
       }
       cursor = next;
+      // Cap reached: stop paging. Omitted count covers only pages scanned so far.
       if (matches.length >= maxResults) break;
     }
     const capped = matchesOmittedByMaxResults > 0;
+    const matchesSeen = matches.length + matchesOmittedByMaxResults;
     const notes: string[] = [];
     if (!complete) {
       notes.push(
@@ -116,13 +118,14 @@ export const teamsFindTool = defineUntieredTool({
     }
     if (capped) {
       notes.push(
-        `Omitted ${matchesOmittedByMaxResults} additional match(es) due to max_results=${maxResults}.`,
+        `Returned ${matches.length} of ${matchesSeen} match(es) seen while scanning (max_results=${maxResults}).`,
       );
     }
     return {
       query: args.query,
       matches,
       match_count: matches.length,
+      matches_seen: matchesSeen,
       matches_omitted_by_max_results: capped ? matchesOmittedByMaxResults : undefined,
       matches_truncated: capped || undefined,
       nodes_scanned: scanned,

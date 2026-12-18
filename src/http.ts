@@ -13,8 +13,6 @@
  */
 
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   narrowTiers,
@@ -59,22 +57,6 @@ export interface HttpOptions {
   config: ServerConfig;
   env?: NodeJS.ProcessEnv;
   clientDeps?: ClientDeps;
-}
-
-/**
- * True when this module is Node's entrypoint (e.g. `node dist/http.js`).
- * Used so importing `http` from `index.ts` never auto-starts a second listener.
- */
-export function isHttpModuleEntrypoint(
-  argv1: string | undefined = process.argv[1],
-  moduleUrl: string = import.meta.url,
-): boolean {
-  if (!argv1) return false;
-  try {
-    return moduleUrl === pathToFileURL(resolve(argv1)).href;
-  } catch {
-    return false;
-  }
 }
 
 /** Whether `host` is a loopback address (127.0.0.0/8, ::1, localhost). */
@@ -152,14 +134,17 @@ class BodyTooLargeError extends Error {
 
 /**
  * Read and parse a JSON request body with a hard byte cap.
- * Does not destroy the socket on overflow — the caller sends 413 first.
+ * Uses `destroyOnReturn: false` so an oversize throw does not destroy the
+ * socket before the caller can send HTTP 413.
  */
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const declared = Number.parseInt(req.headers['content-length'] ?? '', 10);
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw new BodyTooLargeError();
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
+  // Node Readable async iterators destroy on throw by default; keep the socket
+  // alive until the handler has flushed the 413 response.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     const buf = chunk as Buffer;
     size += buf.length;
     if (size > MAX_BODY_BYTES) throw new BodyTooLargeError();
@@ -258,12 +243,14 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
       body = await readJsonBody(req);
     } catch (error) {
       if (error instanceof BodyTooLargeError) {
+        res.once('finish', () => {
+          req.destroy();
+        });
         sendJson(res, 413, {
           jsonrpc: '2.0',
           error: { code: -32700, message: 'Request body too large' },
           id: null,
         });
-        req.destroy();
         return;
       }
       sendJson(res, 400, {
@@ -321,14 +308,4 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
     regionDefault: config.defaultRegion,
   });
   return httpServer;
-}
-
-// Only auto-start when this file is the process entrypoint (`node dist/http.js`).
-// `index.ts` imports this module and starts HTTP itself — do not double-bind.
-if (process.env.VITEST !== 'true' && process.env.MCP_TRANSPORT === 'http' && isHttpModuleEntrypoint()) {
-  const { loadConfig } = await import('./config.js');
-  startHttpServer({ config: loadConfig() }).catch((error) => {
-    logger.error('Fatal startup error', error);
-    process.exit(1);
-  });
 }

@@ -39,6 +39,12 @@ Classification is recorded in [`tiers/inky-tool-tiers.json`](tiers/inky-tool-tie
 | **read** | `inky_status`, `inky_teams_list`, `inky_teams_get`, `inky_teams_find`, `inky_usage_get`, `inky_usage_history`, `inky_statistics_get`, `inky_result_types_list` |
 | **admin** | `inky_test_connection`, `inky_billable_users_list`, `inky_messages_search`, `inky_threat_summary`, `inky_reported_mail_list`, `inky_reported_mail_get`, `inky_reported_mail_item_actions`, `inky_allow_list_list`, `inky_allow_list_get`, `inky_block_list_list`, `inky_block_list_get`, `inky_vips_list`, `inky_vips_get`, `inky_admins_list`, `inky_admins_get` |
 
+## Reported-mail polling and output budget
+
+`inky_reported_mail_list` returns `poll_from` for the next incremental poll. If a page exceeds `INKY_MAX_OUTPUT_CHARS`, the sidecar shortens the delivered `records`, sets `delivery_incomplete`, clears `next_cursor`, and **withholds** `poll_from` so callers do not advance past omitted rows.
+
+Recovery stays with the triage consumer: keep the previous checkpoint, retry with a smaller `limit` / narrower filters, or fetch a heavy record via `inky_reported_mail_get`. A single oversized record can still stall list progress at the minimum page size — that is intentional fail-visible behavior, not silent acknowledgment.
+
 ## Out of scope (v1)
 
 - Write / remediation tools (`INKY_ENABLE_WRITE_TOOLS` later)

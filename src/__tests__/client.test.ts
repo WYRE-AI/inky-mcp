@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InkyClient, buildPath, encodeSegment } from '../client.js';
+import { InkyClient, buildPath, encodeSegment, logSafePath } from '../client.js';
 import { InkyApiError, MissingCredentialsError, RequestRejectedError } from '../errors.js';
 import { EU_CREDS, TEST_KEY, mockFetch, testConfig } from './helpers.js';
 
@@ -9,6 +9,11 @@ describe('path encoding', () => {
     expect(buildPath`/v1/teams/${['team_id', 't1']}/x`).toBe('/v1/teams/t1/x');
     expect(() => encodeSegment('.', 'id')).toThrow(RequestRejectedError);
     expect(() => encodeSegment('..\n', 'id')).toThrow(RequestRejectedError);
+  });
+
+  it('logSafePath redacts emails and opaque ids to a route template', () => {
+    expect(logSafePath('/beta/teams/t1/admins/user%40acme.com')).toBe('/beta/teams/{id}/admins/{email}');
+    expect(logSafePath('/v1/teams')).toBe('/v1/teams');
   });
 });
 
@@ -120,6 +125,37 @@ describe('InkyClient', () => {
       requestId: 'req-body-fail',
       endpoint: '/v1/usage',
     } satisfies Partial<InkyApiError>);
+  });
+
+  it('preserves Retry-After when the body stream fails after 429 headers', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new TypeError('body failed'));
+      },
+    });
+    const { fetch } = mockFetch(
+      () =>
+        new Response(stream, {
+          status: 429,
+          headers: {
+            'content-type': 'application/json',
+            'x-request-id': 'req-ra',
+            'retry-after': '120',
+          },
+        }),
+    );
+    const sleeps: number[] = [];
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 2, maxRetryWaitSeconds: 30 }), {
+      fetch,
+      sleep: async (ms) => void sleeps.push(ms),
+    });
+    await expect(client.get('/v1/usage')).rejects.toMatchObject({
+      status: 429,
+      code: 'NETWORK_ERROR',
+      retryAfterSeconds: 120,
+      requestId: 'req-ra',
+    } satisfies Partial<InkyApiError>);
+    expect(sleeps).toHaveLength(0);
   });
 });
 

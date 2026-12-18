@@ -61,6 +61,43 @@ export function buildPath(literal: TemplateStringsArray, ...params: Array<[strin
   return out;
 }
 
+/** Static INKY path segments that are safe to log as-is. */
+const LOG_SAFE_SEGMENTS = new Set([
+  'v1',
+  'beta',
+  'teams',
+  'messages',
+  'usage',
+  'history',
+  'reported_mail',
+  'items',
+  'actions',
+  'allow_list',
+  'block_list',
+  'vips',
+  'admins',
+  'billable_users',
+  'result_types',
+  'me',
+  'status',
+  'statistics',
+]);
+
+/**
+ * Route template for logs: dynamic segments become `{id}` / `{email}` so
+ * admin emails and opaque ids never reach warn/debug logs (SEC Info).
+ */
+export function logSafePath(pathname: string): string {
+  return pathname
+    .split('/')
+    .map((segment) => {
+      if (!segment || LOG_SAFE_SEGMENTS.has(segment)) return segment;
+      if (/%40/i.test(segment) || segment.includes('@')) return '{email}';
+      return '{id}';
+    })
+    .join('/');
+}
+
 export function toSearchParams(query: Query | undefined): URLSearchParams {
   const params = new URLSearchParams();
   if (!query) return params;
@@ -210,7 +247,13 @@ export class InkyClient {
         if (waitSeconds !== undefined && waitSeconds > this.config.maxRetryWaitSeconds) throw error;
         const backoffMs = waitSeconds !== undefined ? waitSeconds * 1000 : 500 * 2 ** attempt + Math.floor(Math.random() * 250);
         attempt += 1;
-        logger.warn("Retrying INKY request", { path: url.pathname, status: error.status, code: error.code, attempt, waitMs: backoffMs });
+        logger.warn("Retrying INKY request", {
+          path: logSafePath(url.pathname),
+          status: error.status,
+          code: error.code,
+          attempt,
+          waitMs: backoffMs,
+        });
         await this.sleep(backoffMs);
       }
     }
@@ -219,7 +262,7 @@ export class InkyClient {
   private async once<T>(url: URL, authenticated: boolean): Promise<InkyResponse<T>> {
     const headers: Record<string, string> = { Accept: "application/json", "User-Agent": USER_AGENT };
     if (authenticated && this.credentials.apiKey) headers["X-API-Key"] = this.credentials.apiKey;
-    const endpoint = url.pathname;
+    const endpoint = logSafePath(url.pathname);
 
     const started = this.now();
     let response: Response;
@@ -250,6 +293,7 @@ export class InkyClient {
 
     const requestId = response.headers.get("x-request-id") ?? undefined;
     const rateLimit = rateLimitFrom(response.headers);
+    const retryAfterSeconds = parseRetryAfter(response.headers.get("retry-after"), this.now());
     logger.debug("INKY response", { path: endpoint, status: response.status, ms: this.now() - started, requestId });
 
     if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
@@ -273,7 +317,7 @@ export class InkyClient {
           code: error.code,
           message: error.message,
           requestId: error.requestId ?? requestId,
-          retryAfterSeconds: error.retryAfterSeconds,
+          retryAfterSeconds: error.retryAfterSeconds ?? retryAfterSeconds,
           details: error.details,
           rateLimit: error.rateLimit ?? rateLimit,
           endpoint: error.endpoint ?? endpoint,
@@ -286,6 +330,7 @@ export class InkyClient {
           code: "TIMEOUT",
           message: `Timed out while reading the INKY response body (${this.config.timeoutMs} ms budget).`,
           requestId,
+          retryAfterSeconds,
           rateLimit,
           endpoint,
         });
@@ -295,6 +340,7 @@ export class InkyClient {
         code: "NETWORK_ERROR",
         message: `Failed while reading the INKY response body: ${(error as Error)?.message ?? "unknown error"}`,
         requestId,
+        retryAfterSeconds,
         rateLimit,
         endpoint,
       });
@@ -326,7 +372,7 @@ export class InkyClient {
         code,
         message,
         requestId,
-        retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after"), this.now()),
+        retryAfterSeconds,
         details: envelope?.details,
         rateLimit,
         endpoint,

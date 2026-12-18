@@ -122,12 +122,17 @@ export function projectRecord(record: ReportedMailRecord, maxItems: number): Rec
 }
 
 /** MCP tool: `inky_reported_mail_list`. */
+/**
+ * MCP tool: list reported-mail triage queue.
+ * When the output budget truncates a page, `poll_from` / `next_cursor` are
+ * withheld (`delivery_incomplete`); recovery is on the caller — see README.
+ */
 export const reportedMailListTool = defineUntieredTool({
   name: "inky_reported_mail_list",
   title: "List INKY reported mail",
   domain: "reported_mail",
   description:
-    "List the reported-mail triage queue: records built from user-reported messages with at least one open item (beta; needs reported_mail.read). Estate-wide, or one node with team_id. Default window is the last 7 days of activity; created_since/created_until reach older records. updated_since or rfc822_message_id also return already-closed records ('what happened to this message?'). Each record shows severity, queue_route (triage bucket), items with sender/Message-ID and the user reports. Keep poll_from and pass it as updated_since next time; re-reading the same first page within 60 s is refused with POLLED_TOO_SOON.",
+    "List the reported-mail triage queue: records built from user-reported messages with at least one open item (beta; needs reported_mail.read). Estate-wide, or one node with team_id. Default window is the last 7 days of activity; created_since/created_until reach older records. updated_since or rfc822_message_id also return already-closed records ('what happened to this message?'). Each record shows severity, queue_route (triage bucket), items with sender/Message-ID and the user reports. Keep poll_from and pass it as updated_since next time; re-reading the same first page within 60 s is refused with POLLED_TOO_SOON. If delivery_incomplete is set, do not advance poll_from — retry with a smaller limit or use inky_reported_mail_get.",
   inputSchema: {
     team_id: z.string().min(1).max(256).optional().describe("Limit to this team/organization node. Omit for the whole estate."),
     severity: z.enum(["informational", "low", "medium", "high", "critical"]).optional().describe("Only records with this severity."),

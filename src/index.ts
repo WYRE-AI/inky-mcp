@@ -1,6 +1,6 @@
-#!/usr/bin/env node
 /**
  * INKY Phish Fence MCP server entry point.
+
  *
  * MCP_TRANSPORT=stdio (default): single caller, credentials from INKY_API_KEY.
  * MCP_TRANSPORT=http: Streamable HTTP on MCP_HTTP_PORT (default 8080) with

@@ -167,7 +167,23 @@ export function fitToBudget(result: unknown, maxChars: number): string {
       delete obj.poll_from;
       obj.poll_from_withheld = true;
     }
-    if ("returned" in obj) obj.returned = shown;
+    // `returned` must stay aligned with the paged collection it describes
+    // (teams/records/…), never a sibling series like daily_totals_all_teams.
+    if ("returned" in obj && Array.isArray(obj[field])) {
+      const pageCollections = new Set([
+        "teams",
+        "records",
+        "users",
+        "entries",
+        "messages",
+        "matches",
+        "actions",
+        "items",
+      ]);
+      if (pageCollections.has(field)) {
+        obj.returned = shown;
+      }
+    }
     obj.delivery_incomplete = true;
     obj.output_truncated = {
       field,

@@ -197,7 +197,8 @@ describe('core billing / estate tools', () => {
 describe('fitToBudget', () => {
   it('withholds poll_from and next_cursor when truncating a page', () => {
     const records = Array.from({ length: 40 }, (_, i) => ({
-      id: `r${i}`,
+      record_id: `r${i}`,
+      team_id: `t${i}`,
       title: 'x'.repeat(200),
       details: 'y'.repeat(200),
     }));
@@ -219,6 +220,35 @@ describe('fitToBudget', () => {
     expect(parsed.poll_from_withheld).toBe(true);
     expect((parsed.records as unknown[]).length).toBeLessThan(40);
     expect(parsed.returned).toBe((parsed.records as unknown[]).length);
+    const omitted = parsed.omitted_records as Array<{ team_id: string; record_id: string }>;
+    expect(omitted.length).toBeGreaterThan(0);
+    expect(omitted[0]).toEqual(
+      expect.objectContaining({ team_id: expect.any(String), record_id: expect.any(String) }),
+    );
+  });
+
+  it('keeps omitted_records identifiers when a single oversized record is trimmed to empty', () => {
+    const text = fitToBudget(
+      {
+        returned: 1,
+        has_more: false,
+        next_cursor: null,
+        poll_from: '2026-12-18T00:00:00Z',
+        records: [
+          {
+            record_id: 'huge-1',
+            team_id: 'team-a',
+            blob: 'z'.repeat(5_000),
+          },
+        ],
+      },
+      500,
+    );
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect(parsed.records ?? []).toEqual([]);
+    expect(parsed.omitted_records).toEqual([{ team_id: 'team-a', record_id: 'huge-1' }]);
+    expect(parsed.poll_from_withheld).toBe(true);
   });
 
   it('does not rewrite returned when trimming a sibling series (daily_totals)', () => {

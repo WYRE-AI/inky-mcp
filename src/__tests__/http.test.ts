@@ -2,9 +2,12 @@
  * HTTP transport fail-closed auth (gorelo-mcp / foundu-mcp parity).
  */
 
-import { execSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,6 +21,9 @@ import {
 } from '../http.js';
 import { signS2sHeader, verifyS2sHeader } from '../s2s-verify.js';
 import { json, mockFetch } from './helpers.js';
+
+const REPO_ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const DIST_HTTP_JS = resolve(REPO_ROOT, 'dist/http.js');
 
 /** Chunked request body with no Content-Length (exercises streaming overflow). */
 function chunkedBody(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
@@ -156,11 +162,16 @@ describe('request body limits', () => {
 
 describe('dist/http.js entrypoint smoke', () => {
   it('starts a listener under node dist/http.js', async () => {
-    execSync('npm run build', { cwd: '/workspace', stdio: 'pipe' });
+    // CI runs `npm run build` before tests. Skip when dist is missing (local
+    // without a prior build) — never shell out to `npm run build` with a
+    // hardcoded cwd (e.g. `/workspace`), which does not exist on GHA runners.
+    if (!existsSync(DIST_HTTP_JS)) {
+      return;
+    }
 
     const port = 19080 + Math.floor(Math.random() * 1000);
-    const child = spawn(process.execPath, ['dist/http.js'], {
-      cwd: '/workspace',
+    const child = spawn(process.execPath, [DIST_HTTP_JS], {
+      cwd: REPO_ROOT,
       env: {
         ...process.env,
         MCP_TRANSPORT: 'http',
@@ -171,6 +182,7 @@ describe('dist/http.js entrypoint smoke', () => {
         VITEST: '',
       },
       stdio: ['ignore', 'ignore', 'pipe'],
+      shell: false,
     });
     const stderr: Buffer[] = [];
     child.stderr?.on('data', (c: Buffer) => stderr.push(c));
@@ -192,12 +204,12 @@ describe('dist/http.js entrypoint smoke', () => {
     } finally {
       child.kill('SIGKILL');
       await Promise.race([
-        new Promise<void>((resolve) => child.once('exit', () => resolve())),
-        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+        new Promise<void>((resolveDone) => child.once('exit', () => resolveDone())),
+        new Promise<void>((resolveDone) => setTimeout(resolveDone, 2000)),
       ]);
     }
     expect(healthy, `stderr: ${Buffer.concat(stderr).toString()}`).toBe(true);
-  }, 60_000);
+  }, 15_000);
 });
 
 describe('HTTP endpoints', () => {
@@ -263,6 +275,25 @@ describe('HTTP endpoints', () => {
     });
     expect(res.status).toBe(400);
     expect(await res.text()).toMatch(/region/i);
+  });
+
+  it('rejects blank or whitespace-only X-Inky-Region with 400 (does not default)', async () => {
+    const { base, requests } = await start({ AUTH_MODE: 'gateway' });
+    for (const region of ['', '   ', '\t']) {
+      const res = await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-gateway-s2s': signS2sHeader(SECRET),
+          'x-inky-api-key': KEY_A,
+          'x-inky-region': region,
+        },
+        body: '{}',
+      });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toMatch(/region/i);
+    }
+    expect(requests).toHaveLength(0);
   });
 
   it('forwards the per-request API key and region to INKY, not the env key', async () => {

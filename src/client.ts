@@ -36,8 +36,16 @@ export interface ClientDeps {
 }
 
 const USER_AGENT = 'inky-mcp/0.1.0';
+/** Vendor error codes are UPPER_SNAKE tokens; anything else is not logged as-is. */
+const VENDOR_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 // eslint-disable-next-line no-control-regex -- deliberately matching control characters to reject them
 const SEGMENT_FORBIDDEN = /[\u0000-\u001f\u007f]/;
+
+/** Log-safe vendor code: fixed token format only (no free-form / PII-bearing strings). */
+export function logSafeErrorCode(code: string | undefined): string {
+  if (typeof code === 'string' && VENDOR_ERROR_CODE.test(code)) return code;
+  return '[invalid_code]';
+}
 
 /**
  * Encode one dynamic path segment (team id, entry id, email, …).
@@ -250,7 +258,7 @@ export class InkyClient {
         logger.warn("Retrying INKY request", {
           path: logSafePath(url.pathname),
           status: error.status,
-          code: error.code,
+          code: logSafeErrorCode(error.code),
           attempt,
           waitMs: backoffMs,
         });

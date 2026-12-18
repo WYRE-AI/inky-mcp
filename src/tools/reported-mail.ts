@@ -67,7 +67,12 @@ interface ReportedMailListResponse {
   poll_from: string;
 }
 
+/** Cap user-reports per item in list projections so one record cannot blow the budget alone. */
+const MAX_REPORTS_PER_ITEM = 10;
+
 function projectItem(item: ReportedMailItem): Record<string, unknown> {
+  const allReports = item.reports ?? [];
+  const reports = capList(allReports, MAX_REPORTS_PER_ITEM);
   return compact({
     item_id: item.id,
     status: item.status,
@@ -78,7 +83,7 @@ function projectItem(item: ReportedMailItem): Record<string, unknown> {
     comment: clip(item.comment, 300),
     created_at: item.created_at,
     updated_at: item.updated_at,
-    reports: (item.reports ?? []).map((r) =>
+    reports: reports.items.map((r) =>
       compact({
         report_id: r.id,
         reporter_label: r.label,
@@ -90,6 +95,7 @@ function projectItem(item: ReportedMailItem): Record<string, unknown> {
         reviewed_at: r.reviewed_at,
       }),
     ),
+    reports_omitted: reports.omitted > 0 ? reports.omitted : undefined,
   });
 }
 

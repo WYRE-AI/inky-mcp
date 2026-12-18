@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { InkyClient, buildPath, encodeSegment, logSafePath } from '../client.js';
+import { InkyClient, buildPath, encodeSegment, logSafeErrorCode, logSafePath } from '../client.js';
 import { InkyApiError, MissingCredentialsError, RequestRejectedError } from '../errors.js';
 import { EU_CREDS, TEST_KEY, mockFetch, testConfig } from './helpers.js';
 
@@ -14,6 +14,15 @@ describe('path encoding', () => {
   it('logSafePath redacts emails and opaque ids to a route template', () => {
     expect(logSafePath('/beta/teams/t1/admins/user%40acme.com')).toBe('/beta/teams/{id}/admins/{email}');
     expect(logSafePath('/v1/teams')).toBe('/v1/teams');
+  });
+
+  it('logSafeErrorCode allowlists UPPER_SNAKE vendor tokens only', () => {
+    expect(logSafeErrorCode('RATE_LIMITED')).toBe('RATE_LIMITED');
+    expect(logSafeErrorCode('POLLED_TOO_SOON')).toBe('POLLED_TOO_SOON');
+    expect(logSafeErrorCode('user@example.com leaked')).toBe('[invalid_code]');
+    expect(logSafeErrorCode('lower_case')).toBe('[invalid_code]');
+    expect(logSafeErrorCode('A'.repeat(65))).toBe('[invalid_code]');
+    expect(logSafeErrorCode(undefined)).toBe('[invalid_code]');
   });
 });
 

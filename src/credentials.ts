@@ -70,6 +70,11 @@ function headerValue(value: string | string[] | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+/** True when the header was supplied (including blank / whitespace-only). */
+function headerPresent(value: string | string[] | undefined): boolean {
+  return value !== undefined;
+}
+
 /** Result of extracting gateway credentials from request headers. */
 export type GatewayCredentialResult =
   | { ok: true; credentials: InkyCredentials }
@@ -100,7 +105,22 @@ export function gatewayCredentialsFromHeaders(headers: IncomingHttpHeaders, conf
     };
   }
   try {
-    const region = parseRegion(headerValue(headers[GATEWAY_REGION_HEADER]), 'X-Inky-Region');
+    const regionHeader = headers[GATEWAY_REGION_HEADER];
+    // Present-but-blank must not fall through to the configured default region:
+    // that can send a tenant key to the wrong INKY origin. Omit the header to
+    // default; send us|eu explicitly when selecting a region.
+    if (headerPresent(regionHeader) && headerValue(regionHeader) === undefined) {
+      return {
+        ok: false,
+        status: 400,
+        body: {
+          error: 'Invalid region',
+          message:
+            'X-Inky-Region was supplied but empty. Omit the header to use the configured default, or send us or eu.',
+        },
+      };
+    }
+    const region = parseRegion(headerValue(regionHeader), 'X-Inky-Region');
     const { baseUrl, region: resolvedRegion } = resolveBaseUrl(config, region);
     return { ok: true, credentials: { apiKey, baseUrl, region: resolvedRegion } };
   } catch (error) {

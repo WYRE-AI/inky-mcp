@@ -40,4 +40,29 @@ describe('formatToolError', () => {
     expect(logged).not.toContain('user@example.com');
     expect(logged).not.toContain('missing messages.read');
   });
+
+  it('surfaces a stable poll_too_soon recovery signal without the raw vendor code', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const text = formatToolError(
+      new InkyApiError({
+        status: 429,
+        code: 'POLLED_TOO_SOON',
+        message: 'wait before re-reading',
+        requestId: 'req_poll',
+      }),
+    );
+    warn.mockRestore();
+
+    const parsed = JSON.parse(text) as { error: Record<string, unknown> };
+    expect(parsed.error).toMatchObject({
+      source: 'inky_api',
+      http_status: 429,
+      request_id: 'req_poll',
+      recovery: 'poll_too_soon',
+      hint: expect.stringMatching(/poll_from/i),
+    });
+    expect(parsed.error).not.toHaveProperty('code');
+    expect(text).not.toContain('POLLED_TOO_SOON');
+    expect(text).not.toContain('wait before re-reading');
+  });
 });

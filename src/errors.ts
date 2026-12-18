@@ -137,6 +137,12 @@ export function formatToolError(error: unknown): string {
         request_id: error.requestId,
       },
     };
+    // Stable recovery hint only — never forward raw vendor codes/messages (SEC).
+    if (error.code === "POLLED_TOO_SOON") {
+      (payload.error as Record<string, unknown>).recovery = "poll_too_soon";
+      (payload.error as Record<string, unknown>).hint =
+        "Reuse the previous poll_from as updated_since; do not re-read the same first page within 60s.";
+    }
     return JSON.stringify(payload, null, 2);
   }
   if (error instanceof MissingCredentialsError) {

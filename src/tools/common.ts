@@ -159,7 +159,23 @@ export function fitToBudget(result: unknown, maxChars: number): string {
   const originalLengths = new Map<string, number>();
 
   const markIncompleteDelivery = (field: string, shown: number, originalCount: number): void => {
-    obj[field] = (obj[field] as unknown[]).slice(0, shown);
+    const full = obj[field] as unknown[];
+    // When reported-mail records are dropped for budget, keep identifiers so
+    // callers can still fetch each omitted row via inky_reported_mail_get.
+    if (field === "records" && shown < full.length) {
+      const omittedIds: Array<{ team_id: string; record_id: string }> = [];
+      for (const row of full.slice(shown)) {
+        if (!row || typeof row !== "object") continue;
+        const rec = row as Record<string, unknown>;
+        const recordId = rec.record_id ?? rec.id;
+        const teamId = rec.team_id;
+        if (typeof recordId === "string" && typeof teamId === "string") {
+          omittedIds.push({ team_id: teamId, record_id: recordId });
+        }
+      }
+      if (omittedIds.length > 0) obj.omitted_records = omittedIds;
+    }
+    obj[field] = full.slice(0, shown);
     // Do not advance past omitted rows: clear next-page / poll watermarks.
     if ("next_cursor" in obj) obj.next_cursor = null;
     if ("has_more" in obj) obj.has_more = true;
@@ -190,7 +206,7 @@ export function fitToBudget(result: unknown, maxChars: number): string {
       shown,
       omitted: originalCount - shown,
       note:
-        "Partial page delivery. Do not advance poll_from or treat next_cursor as covering omitted rows. Retry with a smaller limit or narrower filters to retrieve the omitted items.",
+        "Partial page delivery. Do not advance poll_from or treat next_cursor as covering omitted rows. Retry with a smaller limit or narrower filters, or fetch omitted_records via inky_reported_mail_get.",
     };
   };
 
@@ -198,9 +214,24 @@ export function fitToBudget(result: unknown, maxChars: number): string {
     text = JSON.stringify(obj, null, 2);
     if (text.length <= maxChars) return text;
 
-    const arrayKeys = Object.keys(obj).filter((k) => Array.isArray(obj[k]) && (obj[k] as unknown[]).length > 0);
+    // Recovery metadata arrays must not be trimmed away for budget.
+    const protectedArrays = new Set(["omitted_records"]);
+    const arrayKeys = Object.keys(obj).filter(
+      (k) => !protectedArrays.has(k) && Array.isArray(obj[k]) && (obj[k] as unknown[]).length > 0,
+    );
     if (arrayKeys.length === 0) {
-      return truncationEnvelope("Result exceeded INKY_MAX_OUTPUT_CHARS after emptying truncatable arrays.");
+      const meta: Record<string, unknown> = {};
+      if (Array.isArray(obj.omitted_records) && (obj.omitted_records as unknown[]).length > 0) {
+        meta.omitted_records = obj.omitted_records;
+      }
+      if (obj.poll_from_withheld === true) meta.poll_from_withheld = true;
+      if (obj.output_truncated && typeof obj.output_truncated === "object") {
+        meta.output_truncated = obj.output_truncated;
+      }
+      return truncationEnvelope(
+        "Result exceeded INKY_MAX_OUTPUT_CHARS after emptying truncatable arrays.",
+        meta,
+      );
     }
 
     const key = arrayKeys.reduce((a, b) =>

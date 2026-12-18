@@ -349,6 +349,15 @@ export function fitToBudget(result: unknown, maxChars: number): string {
 
   for (;;) {
     text = JSON.stringify(obj, null, 2);
+    const recordsEmpty = !Array.isArray(obj.records) || (obj.records as unknown[]).length === 0;
+    const hasOmitted =
+      Array.isArray(obj.omitted_records) && (obj.omitted_records as unknown[]).length > 0;
+    // Once the page is empty, always finalize through fitRecoveryEnvelope so
+    // omitted_records is capped to maxChars (with omitted_count / truncated flags).
+    // Never return the unbounded intermediate id list as the tool result.
+    if (recordsEmpty && hasOmitted) {
+      return fitRecoveryEnvelope(obj, maxChars);
+    }
     if (text.length <= maxChars) return text;
 
     // Recovery metadata arrays must not be trimmed away for budget in-loop;

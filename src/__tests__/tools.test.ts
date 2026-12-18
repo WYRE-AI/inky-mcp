@@ -287,6 +287,37 @@ describe('fitToBudget', () => {
     }
   });
 
+  it('caps oversized omitted_records so the serialized result never exceeds the budget', () => {
+    // Many long ids: the complete recovery list cannot fit; envelope must truncate
+    // with omitted_count while keeping every delivered id under the budget.
+    const records = Array.from({ length: 250 }, (_, i) => ({
+      record_id: `rec-${String(i).padStart(4, '0')}-${'x'.repeat(120)}`,
+      team_id: `team-${String(i).padStart(4, '0')}-${'y'.repeat(120)}`,
+      blob: 'z'.repeat(800),
+    }));
+    const budget = 2_000;
+    const text = fitToBudget(
+      {
+        returned: records.length,
+        has_more: false,
+        next_cursor: null,
+        poll_from: '2026-12-18T00:00:00Z',
+        records,
+      },
+      budget,
+    );
+    expect(text.length).toBeLessThanOrEqual(budget);
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect(parsed.records ?? []).toEqual([]);
+    expect(parsed.omitted_records_truncated).toBe(true);
+    expect(parsed.omitted_count).toBe(250);
+    const omitted = (parsed.omitted_records as unknown[]) ?? [];
+    expect(omitted.length).toBeGreaterThan(0);
+    expect(omitted.length).toBeLessThan(250);
+    expect(parsed.omitted_records_continuation).toMatch(/smaller limit/i);
+  });
+
   it('prefers the complete omitted_records envelope when it fits (monotonic)', () => {
     // Each page row alone exceeds the budget. Budget is below the intermediate
     // empty-page+omitted_records+output_truncated size (~5239) so fitRecoveryEnvelope

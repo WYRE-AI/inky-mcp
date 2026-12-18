@@ -65,4 +65,34 @@ describe('formatToolError', () => {
     expect(text).not.toContain('POLLED_TOO_SOON');
     expect(text).not.toContain('wait before re-reading');
   });
+
+  it('surfaces a specific response_too_large recovery instead of a generic upstream error', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const text = formatToolError(
+      new InkyApiError({
+        status: 200,
+        code: 'RESPONSE_TOO_LARGE',
+        message: 'Response of 9000000 bytes exceeds the 5242880-byte limit.',
+        requestId: 'req_big',
+        endpoint: '/beta/teams/t1/reported_mail/r1',
+      }),
+    );
+    warn.mockRestore();
+
+    const parsed = JSON.parse(text) as { error: Record<string, unknown> };
+    expect(parsed.error).toMatchObject({
+      source: 'inky_api',
+      http_status: 200,
+      request_id: 'req_big',
+      recovery: 'response_too_large',
+      message: expect.stringMatching(/INKY_MAX_RESPONSE_BYTES/),
+      hint: expect.stringMatching(/max_items does not help/i),
+    });
+    expect(parsed.error.message).not.toBe('INKY API request failed');
+    expect(parsed.error.hint).toMatch(/64 KiB/);
+    expect(parsed.error.hint).toMatch(/50 MiB/);
+    expect(parsed.error).not.toHaveProperty('code');
+    expect(text).not.toContain('RESPONSE_TOO_LARGE');
+    expect(text).not.toContain('9000000');
+  });
 });

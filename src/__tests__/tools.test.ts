@@ -288,12 +288,16 @@ describe('fitToBudget', () => {
   });
 
   it('prefers the complete omitted_records envelope when it fits (monotonic)', () => {
+    // Each page row alone exceeds the budget. Budget is below the intermediate
+    // empty-page+omitted_records+output_truncated size (~5239) so fitRecoveryEnvelope
+    // runs, but large enough for the complete 77-id recovery list (~5027).
     // build(total) drops continuation fields and can fit when build(total-1) does not.
     const records = Array.from({ length: 77 }, (_, i) => ({
       record_id: `r${String(i).padStart(4, '0')}`,
       team_id: 't',
-      pad: 'p'.repeat(80),
+      pad: 'p'.repeat(10_000),
     }));
+    const budget = 5_200;
     const text = fitToBudget(
       {
         returned: 77,
@@ -302,17 +306,19 @@ describe('fitToBudget', () => {
         poll_from: '2026-12-18T00:00:00Z',
         records,
       },
-      5_000,
+      budget,
     );
-    expect(text.length).toBeLessThanOrEqual(5_000);
+    expect(text.length).toBeLessThanOrEqual(budget);
     const parsed = JSON.parse(text) as Record<string, unknown>;
-    const omitted = (parsed.omitted_records as unknown[]) ?? [];
-    // If every id was dropped from the page, the complete recovery list should be preferred.
-    if ((parsed.records as unknown[])?.length === 0) {
-      expect(omitted.length).toBe(77);
-      expect(parsed.omitted_records_truncated).toBeUndefined();
-      expect(parsed.omitted_count).toBe(77);
-    }
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect(parsed.records ?? []).toEqual([]);
+    expect(parsed.error).toMatchObject({ code: 'OUTPUT_TOO_LARGE' });
+    expect(parsed.output_truncated).toBeUndefined();
+    const omitted = parsed.omitted_records as Array<{ team_id: string; record_id: string }>;
+    expect(omitted).toHaveLength(77);
+    expect(parsed.omitted_records_truncated).toBeUndefined();
+    expect(parsed.omitted_count).toBe(77);
+    expect(omitted.map((r) => r.record_id).sort()).toEqual(records.map((r) => r.record_id).sort());
   });
 
   it('preserves collection/count summary when a non-records page empties', () => {

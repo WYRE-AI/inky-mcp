@@ -101,7 +101,8 @@ const GUIDANCE: Record<string, string> = {
   SERVICE_OVERLOADED: "INKY is temporarily at capacity. Back off and retry after the Retry-After interval.",
   TIMEOUT: "The request to INKY timed out. Narrow the query (shorter window, smaller limit) or retry.",
   NETWORK_ERROR: "Could not reach the INKY API. Check network connectivity and the configured region.",
-  RESPONSE_TOO_LARGE: "INKY's response exceeded the configured size limit (INKY_MAX_RESPONSE_BYTES). Use a smaller limit or narrower filters.",
+  RESPONSE_TOO_LARGE:
+    "INKY's response exceeded INKY_MAX_RESPONSE_BYTES before projection. Raise that limit within its supported range (64 KiB–50 MiB). Lowering max_items does not help — it only trims the local projection after the upstream body is received.",
   UNEXPECTED_REDIRECT: "INKY answered with a redirect. Redirects are never followed, so credentials cannot leak to another host.",
   INVALID_RESPONSE: "INKY returned a response that was not valid JSON.",
 };
@@ -151,6 +152,13 @@ export function formatToolError(error: unknown): string {
       (payload.error as Record<string, unknown>).recovery = "poll_too_soon";
       (payload.error as Record<string, unknown>).hint =
         "Reuse the previous poll_from as updated_since; do not re-read the same first page within 60s.";
+    } else if (error.code === "RESPONSE_TOO_LARGE") {
+      const err = payload.error as Record<string, unknown>;
+      err.message =
+        "Upstream response exceeded INKY_MAX_RESPONSE_BYTES before projection.";
+      err.recovery = "response_too_large";
+      err.hint =
+        "Raise INKY_MAX_RESPONSE_BYTES within its supported range (64 KiB–50 MiB). Lowering max_items does not help: it only trims the local projection after the upstream body is already received.";
     }
     return JSON.stringify(payload, null, 2);
   }

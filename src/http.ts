@@ -8,8 +8,9 @@
  * - Startup fails closed without a real CONDUIT_S2S_SECRET unless
  *   MCP_ALLOW_INSECURE_DEV=1 (then loopback bind only). Placeholders
  *   are always refused. The secret value is never logged.
- * - AUTH_MODE=gateway: X-Inky-Api-Key (+ optional X-Inky-Region) per
- *   request; no fallback to INKY_API_KEY from the environment.
+ * - AUTH_MODE must be set explicitly for HTTP: `gateway` (X-Inky-* per
+ *   request; no INKY_API_KEY fallback) or `env` (process key). Blank,
+ *   unset, or unrecognized values refuse to listen.
  */
 
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
@@ -121,6 +122,27 @@ export function resolvePort(env: NodeJS.ProcessEnv = process.env): number {
   return port;
 }
 
+/** Supported HTTP credential authority modes (fail-closed; no silent default). */
+export type AuthMode = 'gateway' | 'env';
+
+const UNSUPPORTED_AUTH_MODE_ERROR =
+  'Refusing to start HTTP transport: AUTH_MODE must be explicitly set to "gateway" or "env". ' +
+  'Blank, unset, or unrecognized values are rejected so a stray INKY_API_KEY cannot silently switch to process authority.';
+
+/**
+ * Resolve HTTP `AUTH_MODE`. Only `gateway` and `env` are accepted.
+ * Blank, unset, or unrecognized values throw {@link StartupError} before listen.
+ */
+export function resolveAuthMode(env: NodeJS.ProcessEnv = process.env): AuthMode {
+  const raw = env.AUTH_MODE;
+  if (raw === undefined) {
+    throw new StartupError(UNSUPPORTED_AUTH_MODE_ERROR);
+  }
+  const mode = raw.trim().toLowerCase();
+  if (mode === 'gateway' || mode === 'env') return mode;
+  throw new StartupError(UNSUPPORTED_AUTH_MODE_ERROR);
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   if (res.headersSent) return;
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -182,7 +204,8 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
   const configuredTiers = parseToolTiers(env[TOOL_TIERS_ENV]);
   const host = resolveListenHost(s2sSecret, env);
   const port = resolvePort(env);
-  const gatewayMode = (env.AUTH_MODE ?? 'env').trim().toLowerCase() === 'gateway';
+  const authMode = resolveAuthMode(env);
+  const gatewayMode = authMode === 'gateway';
   const envResolver: CredentialResolver = envCredentialResolver(config, env);
 
   const httpServer = createHttpServer(async (req, res) => {

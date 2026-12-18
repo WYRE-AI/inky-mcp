@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
 import {
   KNOWN_PLACEHOLDER_SECRETS,
+  resolveAuthMode,
   resolveListenHost,
   resolveS2sSecret,
   startHttpServer,
@@ -92,6 +93,39 @@ describe('startup guards', () => {
     expect(resolveListenHost('', { MCP_HTTP_HOST: '0.0.0.0' })).toBe('127.0.0.1');
     expect(resolveListenHost(SECRET, {})).toBe('0.0.0.0');
     expect(resolveListenHost(SECRET, { MCP_HTTP_HOST: '127.0.0.1' })).toBe('127.0.0.1');
+  });
+
+  it('AUTH_MODE fails closed for blank, unset, and unrecognized values', () => {
+    expect(() => resolveAuthMode({})).toThrow(StartupError);
+    expect(() => resolveAuthMode({ AUTH_MODE: '' })).toThrow(/AUTH_MODE/);
+    expect(() => resolveAuthMode({ AUTH_MODE: '   ' })).toThrow(/AUTH_MODE/);
+    expect(() => resolveAuthMode({ AUTH_MODE: 'process' })).toThrow(/AUTH_MODE/);
+    expect(() => resolveAuthMode({ AUTH_MODE: 'standalone' })).toThrow(/AUTH_MODE/);
+    // A usable INKY_API_KEY must never silently authorize process mode.
+    expect(() => resolveAuthMode({ AUTH_MODE: '', INKY_API_KEY: ENV_KEY })).toThrow(StartupError);
+    expect(() => resolveAuthMode({ INKY_API_KEY: ENV_KEY })).toThrow(StartupError);
+  });
+
+  it('AUTH_MODE accepts only explicit gateway and env', () => {
+    expect(resolveAuthMode({ AUTH_MODE: 'gateway' })).toBe('gateway');
+    expect(resolveAuthMode({ AUTH_MODE: 'Gateway' })).toBe('gateway');
+    expect(resolveAuthMode({ AUTH_MODE: 'env' })).toBe('env');
+    expect(resolveAuthMode({ AUTH_MODE: ' ENV ' })).toBe('env');
+  });
+
+  it('refuses to listen when AUTH_MODE is blank even with INKY_API_KEY set', async () => {
+    await expect(
+      startHttpServer({
+        config: loadConfig({ AUTH_MODE: '', INKY_API_KEY: ENV_KEY }),
+        env: {
+          MCP_HTTP_PORT: '0',
+          MCP_HTTP_HOST: '127.0.0.1',
+          CONDUIT_S2S_SECRET: SECRET,
+          AUTH_MODE: '',
+          INKY_API_KEY: ENV_KEY,
+        },
+      }),
+    ).rejects.toThrow(/AUTH_MODE/);
   });
 
   it('verifies S2S signatures with skew and tamper checks', () => {

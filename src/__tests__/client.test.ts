@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InkyClient, buildPath, encodeSegment, logSafeErrorCode, logSafePath } from '../client.js';
 import { InkyApiError, MissingCredentialsError, RequestAbortedError, RequestRejectedError } from '../errors.js';
 import { EU_CREDS, TEST_KEY, mockFetch, testConfig } from './helpers.js';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('path encoding', () => {
   it('encodes dynamic segments and refuses dot-segments / controls', () => {
@@ -246,6 +250,46 @@ describe('InkyClient', () => {
     const pending = client.get('/v1/usage');
     await inBackoff;
     expect(attempts).toBe(1);
+    ac.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestAbortedError);
+    expect(attempts).toBe(1);
+  });
+
+  it('aborts during production defaultSleep backoff without a sleep override', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    let attempts = 0;
+    const fetch = (async () => {
+      attempts += 1;
+      return new Response(JSON.stringify({ error: { code: 'SERVICE_OVERLOADED', message: 'busy' } }), {
+        status: 503,
+        headers: { 'content-type': 'application/json', 'retry-after': '60' },
+      });
+    }) as typeof globalThis.fetch;
+
+    // No sleep override: exercises production defaultSleep abort handling.
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 3, maxRetryWaitSeconds: 120 }), {
+      fetch,
+      signal: ac.signal,
+    });
+
+    const pending = client.get('/v1/usage');
+    // Settle the first attempt and enter defaultSleep (60s timer scheduled; do not advance it).
+    await vi.advanceTimersByTimeAsync(0);
+    expect(attempts).toBe(1);
+
+    let settled = false;
+    void pending.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
     ac.abort();
     await expect(pending).rejects.toBeInstanceOf(RequestAbortedError);
     expect(attempts).toBe(1);

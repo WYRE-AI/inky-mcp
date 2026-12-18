@@ -68,11 +68,11 @@ interface ReportedMailListResponse {
 }
 
 /** Cap user-reports per item in list projections so one record cannot blow the budget alone. */
-const MAX_REPORTS_PER_ITEM = 10;
+const MAX_REPORTS_PER_ITEM_LIST = 10;
 
-function projectItem(item: ReportedMailItem): Record<string, unknown> {
+function projectItem(item: ReportedMailItem, maxReports: number | undefined): Record<string, unknown> {
   const allReports = item.reports ?? [];
-  const reports = capList(allReports, MAX_REPORTS_PER_ITEM);
+  const reports = maxReports === undefined ? { items: allReports, omitted: 0 } : capList(allReports, maxReports);
   return compact({
     item_id: item.id,
     status: item.status,
@@ -100,7 +100,11 @@ function projectItem(item: ReportedMailItem): Record<string, unknown> {
 }
 
 /** Compact reported-mail record for tool output; items capped at `maxItems`. */
-export function projectRecord(record: ReportedMailRecord, maxItems: number): Record<string, unknown> {
+export function projectRecord(
+  record: ReportedMailRecord,
+  maxItems: number,
+  options: { maxReportsPerItem?: number } = {},
+): Record<string, unknown> {
   const items = capList(record.items, maxItems);
   const total = record.item_count ?? record.items?.length ?? 0;
   return compact({
@@ -122,7 +126,7 @@ export function projectRecord(record: ReportedMailRecord, maxItems: number): Rec
     closed_at: record.closed_at,
     external_ticket: record.external_ticket ?? undefined,
     item_count: total,
-    items: items.items.map(projectItem),
+    items: items.items.map((item) => projectItem(item, options.maxReportsPerItem)),
     items_omitted: total > items.items.length ? total - items.items.length : undefined,
   });
 }
@@ -174,7 +178,9 @@ export const reportedMailListTool = defineUntieredTool({
       ...pageInfo(res.data.pagination, records.length),
       poll_from: res.data.poll_from,
       page_severity_counts: bySeverity,
-      records: records.map((r) => projectRecord(r, args.max_items_per_record ?? 5)),
+      records: records.map((r) =>
+        projectRecord(r, args.max_items_per_record ?? 5, { maxReportsPerItem: MAX_REPORTS_PER_ITEM_LIST }),
+      ),
     };
   },
 });
@@ -185,7 +191,7 @@ export const reportedMailGetTool = defineUntieredTool({
   title: "Get INKY reported-mail record",
   domain: "reported_mail",
   description:
-    "Get one reported-mail record with its items and user reports (beta; needs reported_mail.read). Works for records that already left the queue (fully remediated), so the outcome of a report is always readable.",
+    "Get one reported-mail record with its items and user reports (beta; needs reported_mail.read). Works for records that already left the queue (fully remediated), so the outcome of a report is always readable. Unlike list, get does not cap reports per item — fitToBudget shortens only if the full projection exceeds the output budget.",
   inputSchema: {
     team_id: z.string().min(1).max(256).describe("team_id of the record, as returned by inky_reported_mail_list."),
     record_id: opaqueIdSchema("Record id (UUID)"),
@@ -195,6 +201,7 @@ export const reportedMailGetTool = defineUntieredTool({
     const res = await ctx.client().get<ReportedMailRecord>(
       buildPath`/beta/teams/${["team_id", args.team_id]}/reported_mail/${["record_id", args.record_id]}`,
     );
+    // No per-item report cap: detail retrieval is the recovery path for full reports.
     return projectRecord(res.data, args.max_items ?? 100);
   },
 });

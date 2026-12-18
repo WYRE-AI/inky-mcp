@@ -7,6 +7,15 @@
 import { createHash } from "node:crypto";
 import { logger, maskInkyKey } from "./utils/logger.js";
 
+/** Vendor error codes are UPPER_SNAKE tokens; anything else is not logged as-is. */
+const VENDOR_ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** Log-safe vendor code: fixed token format only (no free-form / PII-bearing strings). */
+export function logSafeErrorCode(code: string | undefined): string {
+  if (typeof code === "string" && VENDOR_ERROR_CODE.test(code)) return code;
+  return "[invalid_code]";
+}
+
 /** Parsed rate-limit headers from an INKY response, when present. */
 export interface RateLimitInfo {
   limit?: number;
@@ -123,7 +132,7 @@ export function formatToolError(error: unknown): string {
   if (error instanceof InkyApiError) {
     logger.warn("INKY API error", {
       http_status: error.status,
-      code: error.code,
+      code: logSafeErrorCode(error.code),
       request_id: error.requestId,
       endpoint: error.endpoint,
       message_sha256_16: sha256_16(error.message),

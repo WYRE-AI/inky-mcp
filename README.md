@@ -41,7 +41,7 @@ Classification is recorded in [`tiers/inky-tool-tiers.json`](tiers/inky-tool-tie
 
 ## Reported-mail polling and output budget
 
-`inky_reported_mail_list` returns `poll_from` for the next incremental poll. If a page exceeds `INKY_MAX_OUTPUT_CHARS`, the sidecar shortens the delivered `records`, sets `delivery_incomplete`, clears `next_cursor`, and **withholds** `poll_from` so callers do not advance past omitted rows. Dropped rows are listed in `omitted_records` as `{ team_id, record_id }` so each can still be fetched with `inky_reported_mail_get`. List projections also cap user-reports per item (`reports_omitted` when truncated).
+`inky_reported_mail_list` returns `poll_from` for the next incremental poll. If a page exceeds `INKY_MAX_OUTPUT_CHARS`, the sidecar shortens the delivered `records`, sets `delivery_incomplete`, clears `next_cursor`, and **withholds** `poll_from` so callers do not advance past omitted rows. Dropped rows are listed in `omitted_records` as `{ team_id, record_id }` (accumulated across every budget-reduction pass) so each can still be fetched with `inky_reported_mail_get`. List projections also cap user-reports per item (`reports_omitted` when truncated); **get** does not apply that cap.
 
 Recovery stays with the triage consumer: keep the previous checkpoint, retry with a smaller `limit` / narrower filters, or fetch heavy / omitted records via `inky_reported_mail_get`. A single oversized record can still stall list progress at the minimum page size — that is intentional fail-visible behavior, not silent acknowledgment.
 

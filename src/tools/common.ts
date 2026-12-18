@@ -163,15 +163,21 @@ export function fitToBudget(result: unknown, maxChars: number): string {
     // When reported-mail records are dropped for budget, keep identifiers so
     // callers can still fetch each omitted row via inky_reported_mail_get.
     if (field === "records" && shown < full.length) {
-      const omittedIds: Array<{ team_id: string; record_id: string }> = [];
+      const prior = Array.isArray(obj.omitted_records)
+        ? (obj.omitted_records as Array<{ team_id: string; record_id: string }>)
+        : [];
+      const seen = new Set(prior.map((r) => `${r.team_id}\0${r.record_id}`));
+      const omittedIds = [...prior];
       for (const row of full.slice(shown)) {
         if (!row || typeof row !== "object") continue;
         const rec = row as Record<string, unknown>;
         const recordId = rec.record_id ?? rec.id;
         const teamId = rec.team_id;
-        if (typeof recordId === "string" && typeof teamId === "string") {
-          omittedIds.push({ team_id: teamId, record_id: recordId });
-        }
+        if (typeof recordId !== "string" || typeof teamId !== "string") continue;
+        const key = `${teamId}\0${recordId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        omittedIds.push({ team_id: teamId, record_id: recordId });
       }
       if (omittedIds.length > 0) obj.omitted_records = omittedIds;
     }

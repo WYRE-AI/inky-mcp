@@ -8,7 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { parseToolTiers, type ServerConfig, type ToolTier } from './config.js';
 import type { CredentialResolver } from './credentials.js';
-import { formatToolError, InkyApiError } from './errors.js';
+import { formatToolError, InkyApiError, logSafeErrorCode } from './errors.js';
 import { InkyClient, type ClientDeps } from './client.js';
 import { logger } from './utils/logger.js';
 import { fitToBudget, type ToolContext } from './tools/common.js';
@@ -78,8 +78,16 @@ export function createMcpServer(options: CreateServerOptions): McpServer {
           logger.debug('Tool call ok', { tool: tool.name, tier: tool.tier, ms: Date.now() - started });
           return { content: [{ type: 'text', text: fitToBudget(result, config.maxOutputChars) }] };
         } catch (error) {
-          const code = error instanceof InkyApiError ? error.code : (error as Error)?.name;
-          logger.warn('Tool call failed', { tool: tool.name, tier: tool.tier, code, ms: Date.now() - started });
+          const rawCode =
+            error instanceof InkyApiError
+              ? error.code
+              : (error as Error)?.name?.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+          logger.warn('Tool call failed', {
+            tool: tool.name,
+            tier: tool.tier,
+            code: logSafeErrorCode(rawCode),
+            ms: Date.now() - started,
+          });
           return { content: [{ type: 'text', text: formatToolError(error) }], isError: true };
         }
       },

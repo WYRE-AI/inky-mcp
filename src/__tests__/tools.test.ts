@@ -220,11 +220,17 @@ describe('fitToBudget', () => {
     expect(parsed.poll_from_withheld).toBe(true);
     expect((parsed.records as unknown[]).length).toBeLessThan(40);
     expect(parsed.returned).toBe((parsed.records as unknown[]).length);
+    const delivered = parsed.records as Array<{ team_id: string; record_id: string }>;
     const omitted = parsed.omitted_records as Array<{ team_id: string; record_id: string }>;
     expect(omitted.length).toBeGreaterThan(0);
     expect(omitted[0]).toEqual(
       expect.objectContaining({ team_id: expect.any(String), record_id: expect.any(String) }),
     );
+    // Multi-pass trimming must accumulate every dropped id (delivered ∪ omitted = original).
+    const allIds = [...delivered, ...omitted].map((r) => `${r.team_id}:${r.record_id}`).sort();
+    const originalIds = records.map((r) => `${r.team_id}:${r.record_id}`).sort();
+    expect(allIds).toEqual(originalIds);
+    expect(new Set(allIds).size).toBe(originalIds.length);
   });
 
   it('keeps omitted_records identifiers when a single oversized record is trimmed to empty', () => {

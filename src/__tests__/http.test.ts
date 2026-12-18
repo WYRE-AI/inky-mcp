@@ -8,7 +8,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../config.js';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 import {
+  isHttpModuleEntrypoint,
   KNOWN_PLACEHOLDER_SECRETS,
   resolveListenHost,
   resolveS2sSecret,
@@ -80,6 +83,36 @@ describe('startup guards', () => {
     expect(verifyS2sHeader(signS2sHeader('other-secret'), SECRET)).toBe(false);
     expect(verifyS2sHeader(signS2sHeader(SECRET, Math.floor(Date.now() / 1000) - 3600), SECRET)).toBe(false);
     expect(verifyS2sHeader('garbage', SECRET)).toBe(false);
+  });
+
+  it('isHttpModuleEntrypoint is true only when argv matches this module', () => {
+    const self = resolve('/workspace/src/http.ts');
+    const selfUrl = pathToFileURL(self).href;
+    expect(isHttpModuleEntrypoint(self, selfUrl)).toBe(true);
+    expect(isHttpModuleEntrypoint('/tmp/other.js', selfUrl)).toBe(false);
+    expect(isHttpModuleEntrypoint(undefined, selfUrl)).toBe(false);
+  });
+});
+
+describe('request body limits', () => {
+  it('returns 413 before closing when the body exceeds 1 MiB', async () => {
+    const { base } = await start({ AUTH_MODE: 'gateway' });
+    const oversized = Buffer.alloc(1024 * 1024 + 1, 0x61);
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-gateway-s2s': signS2sHeader(SECRET),
+        'x-inky-api-key': KEY_A,
+      },
+      body: oversized,
+    });
+    expect(res.status).toBe(413);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      jsonrpc: '2.0',
+      error: { message: 'Request body too large' },
+    });
   });
 });
 

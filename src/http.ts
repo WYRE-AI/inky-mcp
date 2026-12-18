@@ -13,6 +13,8 @@
  */
 
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   narrowTiers,
@@ -49,14 +51,33 @@ export const KNOWN_PLACEHOLDER_SECRETS = new Set([
 const LOOPBACK_HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 1024 * 1024;
 
+/** Thrown when HTTP server configuration refuses to start. */
 export class StartupError extends Error {}
 
+/** Options for {@link startHttpServer}. */
 export interface HttpOptions {
   config: ServerConfig;
   env?: NodeJS.ProcessEnv;
   clientDeps?: ClientDeps;
 }
 
+/**
+ * True when this module is Node's entrypoint (e.g. `node dist/http.js`).
+ * Used so importing `http` from `index.ts` never auto-starts a second listener.
+ */
+export function isHttpModuleEntrypoint(
+  argv1: string | undefined = process.argv[1],
+  moduleUrl: string = import.meta.url,
+): boolean {
+  if (!argv1) return false;
+  try {
+    return moduleUrl === pathToFileURL(resolve(argv1)).href;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `host` is a loopback address (127.0.0.0/8, ::1, localhost). */
 export function isLoopbackHost(host: string): boolean {
   const normalized = host.trim().toLowerCase().replace(/^\[(.+)\]$/, '$1');
   if (normalized === 'localhost' || normalized === '::1') return true;
@@ -122,28 +143,31 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error('Request body too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch {
-        reject(new SyntaxError('Invalid JSON'));
-      }
-    });
-    req.on('error', reject);
-  });
+class BodyTooLargeError extends Error {
+  constructor() {
+    super('Request body too large');
+    this.name = 'BodyTooLargeError';
+  }
+}
+
+/**
+ * Read and parse a JSON request body with a hard byte cap.
+ * Does not destroy the socket on overflow — the caller sends 413 first.
+ */
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const declared = Number.parseInt(req.headers['content-length'] ?? '', 10);
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw new BodyTooLargeError();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buf = chunk as Buffer;
+    size += buf.length;
+    if (size > MAX_BODY_BYTES) throw new BodyTooLargeError();
+    chunks.push(buf);
+  }
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (!text) return undefined;
+  return JSON.parse(text) as unknown;
 }
 
 function headerValue(value: string | string[] | undefined): string | undefined {
@@ -158,6 +182,10 @@ function tierHeader(req: IncomingMessage): string | undefined {
   return Array.isArray(raw) ? raw.join(',') : raw;
 }
 
+/**
+ * Start the Streamable HTTP MCP listener (`/mcp` + `/health`).
+ * Fail-closed without a real `CONDUIT_S2S_SECRET` unless insecure-dev.
+ */
 export async function startHttpServer(options: HttpOptions): Promise<HttpServer> {
   const env = options.env ?? process.env;
   const { config, clientDeps } = options;
@@ -229,10 +257,18 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
     try {
       body = await readJsonBody(req);
     } catch (error) {
-      const tooLarge = (error as Error).message === 'Request body too large';
-      sendJson(res, tooLarge ? 413 : 400, {
+      if (error instanceof BodyTooLargeError) {
+        sendJson(res, 413, {
+          jsonrpc: '2.0',
+          error: { code: -32700, message: 'Request body too large' },
+          id: null,
+        });
+        req.destroy();
+        return;
+      }
+      sendJson(res, 400, {
         jsonrpc: '2.0',
-        error: { code: -32700, message: tooLarge ? 'Request body too large' : 'Parse error' },
+        error: { code: -32700, message: 'Parse error' },
         id: null,
       });
       return;
@@ -287,7 +323,9 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
   return httpServer;
 }
 
-if (process.env.VITEST !== 'true' && process.env.MCP_TRANSPORT === 'http') {
+// Only auto-start when this file is the process entrypoint (`node dist/http.js`).
+// `index.ts` imports this module and starts HTTP itself — do not double-bind.
+if (process.env.VITEST !== 'true' && process.env.MCP_TRANSPORT === 'http' && isHttpModuleEntrypoint()) {
   const { loadConfig } = await import('./config.js');
   startHttpServer({ config: loadConfig() }).catch((error) => {
     logger.error('Fatal startup error', error);

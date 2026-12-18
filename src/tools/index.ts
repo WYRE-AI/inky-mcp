@@ -25,6 +25,7 @@ import {
  * PII / message-metadata reads are admin; unclassified tools must not
  * default to admin.
  */
+/** SEC-reviewed tier map: tool name → `read` | `admin`. */
 export const TOOL_TIERS: Readonly<Record<string, ToolTier>> = {
   inky_status: 'read',
   inky_test_connection: 'admin',
@@ -102,6 +103,7 @@ function applyToolTiers(tools: UntieredToolDefinition[]): ToolDefinition[] {
   });
 }
 
+/** Full v1 tool registry with SEC tiers applied. */
 export const ALL_TOOLS: ToolDefinition[] = applyToolTiers(UNTIERED);
 
 /** Tools enabled for the given Conduit tiers (empty set → no tools). */
@@ -110,10 +112,12 @@ export function getTools(enabledTiers?: ReadonlySet<ToolTier>): ToolDefinition[]
   return ALL_TOOLS.filter((t) => enabledTiers.has(t.tier));
 }
 
+/** Names of tools enabled for the given Conduit tiers. */
 export function listToolNames(enabledTiers?: ReadonlySet<ToolTier>): string[] {
   return getTools(enabledTiers).map((t) => t.name);
 }
 
+/** Look up the SEC tier for a tool name. */
 export function tierForTool(name: string): ToolTier | undefined {
   return TOOL_TIERS[name];
 }

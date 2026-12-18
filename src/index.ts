@@ -14,8 +14,11 @@ import { startHttpServer, StartupError } from './http.js';
 import { logger } from './utils/logger.js';
 import { createMcpServer } from './server.js';
 
+/** Re-export: build an MCP server for embedding or tests. */
 export { createMcpServer } from './server.js';
+/** Re-export: start the Streamable HTTP transport. */
 export { startHttpServer } from './http.js';
+/** Re-export: load static configuration from the environment. */
 export { loadConfig } from './config.js';
 
 async function main(): Promise<void> {

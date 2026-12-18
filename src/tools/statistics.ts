@@ -63,6 +63,7 @@ export function aggregateReasons(rows: ReasonStatisticsResponse["reasons"]) {
   return [...map.values()].sort((a, b) => b.count - a.count);
 }
 
+/** MCP tool: `inky_statistics_get`. */
 export const statisticsTool = defineUntieredTool({
   name: "inky_statistics_get",
   title: "Get INKY daily statistics",
@@ -127,6 +128,7 @@ export const statisticsTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_threat_summary`. */
 export const threatSummaryTool = defineUntieredTool({
   name: "inky_threat_summary",
   title: "Summarize INKY threats for a team",

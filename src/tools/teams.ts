@@ -2,6 +2,7 @@ import { z } from "zod";
 import { buildPath } from "../client.js";
 import { capList, compact, cursorSchema, defineUntieredTool, limitSchema, pageInfo, teamIdSchema, type Pagination } from "./common.js";
 
+/** Team / org node as returned by GET /v1/teams (subset used by projections). */
 export interface TeamDetail {
   team_id: string;
   teamid?: string;
@@ -18,6 +19,7 @@ interface TeamsListResponse {
   pagination: Pagination;
 }
 
+/** Compact team row for tool output; domains capped at `maxDomains`. */
 export function projectTeam(team: TeamDetail, maxDomains = 25): Record<string, unknown> {
   const domains = capList(team.domains, maxDomains);
   return compact({
@@ -32,6 +34,7 @@ export function projectTeam(team: TeamDetail, maxDomains = 25): Record<string, u
   });
 }
 
+/** MCP tool: paginated GET /v1/teams. */
 export const teamsListTool = defineUntieredTool({
   name: "inky_teams_list",
   title: "List INKY teams",
@@ -49,6 +52,7 @@ export const teamsListTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: client-side search over GET /v1/teams pages. */
 export const teamsFindTool = defineUntieredTool({
   name: "inky_teams_find",
   title: "Find INKY team by name or domain",
@@ -71,6 +75,7 @@ export const teamsFindTool = defineUntieredTool({
     let scanned = 0;
     let pages = 0;
     let complete = false;
+    let matchesOmittedByMaxResults = 0;
     while (pages < maxPages) {
       const res = await client.get<TeamsListResponse>("/v1/teams", { cursor, limit: 999 });
       pages += 1;
@@ -82,8 +87,16 @@ export const teamsFindTool = defineUntieredTool({
         if (team.team_id.toLowerCase().includes(needle)) matchedOn.push("team_id");
         const domainHits = (team.domains ?? []).filter((d) => d.toLowerCase().includes(needle));
         if (domainHits.length > 0) matchedOn.push("domain");
-        if (matchedOn.length > 0 && matches.length < maxResults) {
-          matches.push({ ...projectTeam(team, 10), matched_on: matchedOn, matching_domains: domainHits.length ? domainHits.slice(0, 10) : undefined });
+        if (matchedOn.length > 0) {
+          if (matches.length < maxResults) {
+            matches.push({
+              ...projectTeam(team, 10),
+              matched_on: matchedOn,
+              matching_domains: domainHits.length ? domainHits.slice(0, 10) : undefined,
+            });
+          } else {
+            matchesOmittedByMaxResults += 1;
+          }
         }
       }
       const next = res.data.pagination?.next_cursor ?? null;
@@ -94,19 +107,32 @@ export const teamsFindTool = defineUntieredTool({
       cursor = next;
       if (matches.length >= maxResults) break;
     }
+    const capped = matchesOmittedByMaxResults > 0;
+    const notes: string[] = [];
+    if (!complete) {
+      notes.push(
+        "Stopped before the end of the estate (max_results or max_pages reached). Raise max_pages or refine the query for a complete answer.",
+      );
+    }
+    if (capped) {
+      notes.push(
+        `Omitted ${matchesOmittedByMaxResults} additional match(es) due to max_results=${maxResults}.`,
+      );
+    }
     return {
       query: args.query,
       matches,
       match_count: matches.length,
+      matches_omitted_by_max_results: capped ? matchesOmittedByMaxResults : undefined,
+      matches_truncated: capped || undefined,
       nodes_scanned: scanned,
       scan_complete: complete,
-      note: complete
-        ? undefined
-        : "Stopped before the end of the estate (max_results or max_pages reached). Raise max_pages or refine the query for a complete answer.",
+      note: notes.length ? notes.join(" ") : undefined,
     };
   },
 });
 
+/** MCP tool: GET /v1/teams/{team_id}. */
 export const teamsGetTool = defineUntieredTool({
   name: "inky_teams_get",
   title: "Get INKY team",

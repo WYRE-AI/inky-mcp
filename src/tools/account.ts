@@ -25,6 +25,7 @@ const PERMISSION_TOOLS: Record<string, string[]> = {
   billable_users: ['inky_billable_users_list'],
 };
 
+/** MCP tool: `statusTool`. */
 export const statusTool = defineUntieredTool({
   name: 'inky_status',
   title: 'INKY server status',
@@ -52,6 +53,7 @@ export const statusTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `testConnectionTool`. */
 export const testConnectionTool = defineUntieredTool({
   name: 'inky_test_connection',
   title: 'Validate INKY API key',

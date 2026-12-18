@@ -93,6 +93,7 @@ function projectItem(item: ReportedMailItem): Record<string, unknown> {
   });
 }
 
+/** Compact reported-mail record for tool output; items capped at `maxItems`. */
 export function projectRecord(record: ReportedMailRecord, maxItems: number): Record<string, unknown> {
   const items = capList(record.items, maxItems);
   const total = record.item_count ?? record.items?.length ?? 0;
@@ -120,6 +121,7 @@ export function projectRecord(record: ReportedMailRecord, maxItems: number): Rec
   });
 }
 
+/** MCP tool: `inky_reported_mail_list`. */
 export const reportedMailListTool = defineUntieredTool({
   name: "inky_reported_mail_list",
   title: "List INKY reported mail",
@@ -166,6 +168,7 @@ export const reportedMailListTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_reported_mail_get`. */
 export const reportedMailGetTool = defineUntieredTool({
   name: "inky_reported_mail_get",
   title: "Get INKY reported-mail record",
@@ -185,6 +188,7 @@ export const reportedMailGetTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_reported_mail_item_actions`. */
 export const reportedMailItemActionsTool = defineUntieredTool({
   name: "inky_reported_mail_item_actions",
   title: "List actions for a reported item",

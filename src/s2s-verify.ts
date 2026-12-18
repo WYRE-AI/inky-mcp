@@ -14,6 +14,10 @@ export const S2S_HEADER = 'x-gateway-s2s';
 
 const HEADER_VALUE_RE = /^t=(\d{1,15}),v1=([0-9a-f]{64})$/;
 
+/**
+ * Verify `X-Gateway-S2S` (`t=<unix>,v1=<hmac>`) against `secret`.
+ * MAC covers `t=` only (fleet gateway#377 contract shared with foundu-mcp).
+ */
 export function verifyS2sHeader(
   headerValue: string | undefined,
   secret: string,

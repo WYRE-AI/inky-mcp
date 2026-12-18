@@ -21,12 +21,13 @@ export interface ToolContext {
   config: ServerConfig;
 }
 
+/** Registered MCP tool: schema, SEC tier, and handler. */
 export interface ToolDefinition<S extends ZodRawShape = ZodRawShape> {
   name: string;
   title: string;
   description: string;
   domain: Domain;
-  /** Conduit / Jev access tier. All v1 handlers remain read-only. */
+  /** Conduit access tier (`read` | `admin`). All v1 handlers remain read-only. */
   tier: ToolTier;
   inputSchema: S;
   handler: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<unknown>;
@@ -37,9 +38,10 @@ export function defineTool<S extends ZodRawShape>(tool: ToolDefinition<S>): Tool
   return tool;
 }
 
-/** Tool shape before Jev tiers are applied in tools/index.ts. */
+/** Tool shape before SEC tiers are applied in `tools/index.ts`. */
 export type UntieredToolDefinition<S extends ZodRawShape = ZodRawShape> = Omit<ToolDefinition<S>, 'tier'>;
 
+/** Identity helper for tools whose tier is assigned in the registry. */
 export function defineUntieredTool<S extends ZodRawShape>(tool: UntieredToolDefinition<S>): UntieredToolDefinition<S> {
   return tool;
 }
@@ -128,33 +130,69 @@ export function reject(message: string): never {
   throw new RequestRejectedError(message);
 }
 
+function truncationEnvelope(message: string, meta?: Record<string, unknown>): string {
+  return JSON.stringify(
+    {
+      delivery_incomplete: true,
+      error: { code: "OUTPUT_TOO_LARGE", message },
+      ...meta,
+    },
+    null,
+    2,
+  );
+}
+
 /**
  * Serialise a tool result within the output budget. If it is too large, the
- * largest top-level array is shortened (never cut mid-JSON) and the result
- * says how many items were dropped and how to get them.
+ * largest top-level arrays are shortened (never cut mid-JSON). When rows are
+ * omitted, pagination / poll cursors are withheld so callers do not advance
+ * past undelivered work. Fallback output is always valid JSON.
  */
 export function fitToBudget(result: unknown, maxChars: number): string {
   let text = JSON.stringify(result, null, 2);
-  if (text.length <= maxChars || !result || typeof result !== "object" || Array.isArray(result)) {
-    return text.length <= maxChars ? text : `${text.slice(0, maxChars)}\n… [output truncated at ${maxChars} characters]`;
+  if (text.length <= maxChars) return text;
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return truncationEnvelope("Result exceeded INKY_MAX_OUTPUT_CHARS and could not be shortened safely.");
   }
+
   const obj = { ...(result as Record<string, unknown>) };
-  const arrayKeys = Object.keys(obj).filter((k) => Array.isArray(obj[k]));
-  if (arrayKeys.length === 0) return `${text.slice(0, maxChars)}\n… [output truncated at ${maxChars} characters]`;
-  const key = arrayKeys.reduce((a, b) => (JSON.stringify(obj[a]).length >= JSON.stringify(obj[b]).length ? a : b));
-  const original = obj[key] as unknown[];
-  let keep = original.length;
-  while (keep > 0) {
-    keep = Math.floor(keep * 0.75);
-    obj[key] = original.slice(0, keep);
+  const originalLengths = new Map<string, number>();
+
+  const markIncompleteDelivery = (field: string, shown: number, originalCount: number): void => {
+    obj[field] = (obj[field] as unknown[]).slice(0, shown);
+    // Do not advance past omitted rows: clear next-page / poll watermarks.
+    if ("next_cursor" in obj) obj.next_cursor = null;
+    if ("has_more" in obj) obj.has_more = true;
+    if ("poll_from" in obj) {
+      delete obj.poll_from;
+      obj.poll_from_withheld = true;
+    }
+    if ("returned" in obj) obj.returned = shown;
+    obj.delivery_incomplete = true;
     obj.output_truncated = {
-      field: key,
-      shown: keep,
-      omitted: original.length - keep,
-      note: "Result shortened to fit the output budget (INKY_MAX_OUTPUT_CHARS). Use a smaller limit or narrower filters; for paged tools the omitted rows are NOT covered by next_cursor.",
+      field,
+      shown,
+      omitted: originalCount - shown,
+      note:
+        "Partial page delivery. Do not advance poll_from or treat next_cursor as covering omitted rows. Retry with a smaller limit or narrower filters to retrieve the omitted items.",
     };
+  };
+
+  for (;;) {
     text = JSON.stringify(obj, null, 2);
     if (text.length <= maxChars) return text;
+
+    const arrayKeys = Object.keys(obj).filter((k) => Array.isArray(obj[k]) && (obj[k] as unknown[]).length > 0);
+    if (arrayKeys.length === 0) {
+      return truncationEnvelope("Result exceeded INKY_MAX_OUTPUT_CHARS after emptying truncatable arrays.");
+    }
+
+    const key = arrayKeys.reduce((a, b) =>
+      JSON.stringify(obj[a]).length >= JSON.stringify(obj[b]).length ? a : b,
+    );
+    const current = obj[key] as unknown[];
+    if (!originalLengths.has(key)) originalLengths.set(key, current.length);
+    const keep = Math.max(0, Math.floor(current.length * 0.75));
+    markIncompleteDelivery(key, keep, originalLengths.get(key)!);
   }
-  return `${text.slice(0, maxChars)}\n… [output truncated at ${maxChars} characters]`;
 }

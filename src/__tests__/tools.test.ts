@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fitToBudget } from '../tools/common.js';
 import { listToolNames } from '../tools/index.js';
 import { connectClient, inkyError, json } from './helpers.js';
 
@@ -70,6 +71,17 @@ describe('core billing / estate tools', () => {
     await t.close();
   });
 
+  it('inky_usage_history rejects inclusive ranges longer than 365 days', async () => {
+    const t = await connectClient(() => json({}));
+    const res = await t.call('inky_usage_history', {
+      start_date: '2025-01-01',
+      end_date: '2026-01-01',
+    });
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/365 days/);
+    await t.close();
+  });
+
   it('inky_teams_find matches by domain client-side', async () => {
     const t = await connectClient((url) => {
       expect(url.pathname).toBe('/v1/teams');
@@ -92,6 +104,32 @@ describe('core billing / estate tools', () => {
     expect(res.isError).toBe(false);
     expect(res.json?.match_count).toBe(1);
     expect((res.json?.matches as Array<{ team_id: string }>)[0].team_id).toBe('t1');
+    await t.close();
+  });
+
+  it('inky_teams_find reports matches omitted by max_results on the final page', async () => {
+    const teams = Array.from({ length: 30 }, (_, i) => ({
+      team_id: `t${i}`,
+      kind: 'team' as const,
+      parent_teamid: '$org',
+      team_label: `Acme ${i}`,
+      disabled: false,
+      created_at: '2024-01-01T00:00:00Z',
+      domains: ['acme.com'],
+    }));
+    const t = await connectClient(() =>
+      json({
+        teams,
+        pagination: { next_cursor: null, limit: 999 },
+      }),
+    );
+    const res = await t.call('inky_teams_find', { query: 'acme', max_results: 25 });
+    expect(res.isError).toBe(false);
+    expect(res.json?.match_count).toBe(25);
+    expect(res.json?.scan_complete).toBe(true);
+    expect(res.json?.matches_truncated).toBe(true);
+    expect(res.json?.matches_omitted_by_max_results).toBe(5);
+    expect(String(res.json?.note)).toMatch(/Omitted 5/);
     await t.close();
   });
 
@@ -154,3 +192,40 @@ describe('core billing / estate tools', () => {
     await t.close();
   });
 });
+
+describe('fitToBudget', () => {
+  it('withholds poll_from and next_cursor when truncating a page', () => {
+    const records = Array.from({ length: 40 }, (_, i) => ({
+      id: `r${i}`,
+      title: 'x'.repeat(200),
+      details: 'y'.repeat(200),
+    }));
+    const text = fitToBudget(
+      {
+        returned: 40,
+        has_more: true,
+        next_cursor: 'cursor-next-page',
+        poll_from: '2026-12-18T00:00:00Z',
+        records,
+      },
+      4_000,
+    );
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect(parsed.next_cursor).toBeNull();
+    expect(parsed.has_more).toBe(true);
+    expect(parsed.poll_from).toBeUndefined();
+    expect(parsed.poll_from_withheld).toBe(true);
+    expect((parsed.records as unknown[]).length).toBeLessThan(40);
+  });
+
+  it('returns valid JSON when even an emptied array cannot fit', () => {
+    const hugeScalar = 'z'.repeat(2_000);
+    const text = fitToBudget({ note: hugeScalar, records: [{ id: '1', blob: hugeScalar }] }, 200);
+    expect(() => JSON.parse(text)).not.toThrow();
+    const parsed = JSON.parse(text) as { delivery_incomplete?: boolean; error?: { code?: string } };
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect(parsed.error?.code).toBe('OUTPUT_TOO_LARGE');
+  });
+});
+

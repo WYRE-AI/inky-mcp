@@ -14,9 +14,12 @@ import { logger } from './utils/logger.js';
 import { fitToBudget, type ToolContext } from './tools/common.js';
 import { getTools } from './tools/index.js';
 
+/** MCP server name advertised to clients. */
 export const SERVER_NAME = 'inky-mcp';
+/** MCP server version advertised to clients. */
 export const SERVER_VERSION = '0.1.0';
 
+/** Options for {@link createMcpServer}. */
 export interface CreateServerOptions {
   config: ServerConfig;
   resolveCredentials: CredentialResolver;
@@ -33,6 +36,10 @@ const INSTRUCTIONS =
   'Message bodies are never available; results are paged with next_cursor. No write or remediation tools. ' +
   'Tool access tiers are SEC-reviewed (read vs admin for PII and message-metadata reads).';
 
+/**
+ * Build a fresh MCP server bound to one credential resolver and tool-tier set.
+ * In gateway mode, create one instance per HTTP request.
+ */
 export function createMcpServer(options: CreateServerOptions): McpServer {
   const { config, resolveCredentials, clientDeps } = options;
   const enabledTiers = options.enabledTiers ?? parseToolTiers(process.env.INKY_TOOL_TIERS);

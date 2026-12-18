@@ -110,6 +110,7 @@ export function projectMessage(m: MessageRecord, detail: boolean): Record<string
   };
 }
 
+/** MCP tool: `inky_messages_search`. */
 export const messagesSearchTool = defineUntieredTool({
   name: "inky_messages_search",
   title: "Search INKY messages",

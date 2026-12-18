@@ -10,13 +10,16 @@
  */
 
 /** Conduit access tiers. v1 tools are all read-only; admin marks sensitive reads. */
+/** Conduit access tier for a tool (`read` or `admin`). */
 export type ToolTier = 'read' | 'admin';
 
+/** All recognized Conduit tool tiers. */
 export const ALL_TIERS: readonly ToolTier[] = ['read', 'admin'];
 
 /** Default: expose every classified tool. Conduit may narrow per request. */
 export const DEFAULT_TIERS: readonly ToolTier[] = ['read', 'admin'];
 
+/** Process env var that configures which tool tiers are enabled at startup. */
 export const TOOL_TIERS_ENV = 'INKY_TOOL_TIERS';
 
 /** Header Conduit may send to narrow (never widen) enabled tiers for one request. */
@@ -58,15 +61,19 @@ export function narrowTiers(configured: ReadonlySet<ToolTier>, header: string | 
   return new Set(ALL_TIERS.filter((t) => configured.has(t) && requested.has(t)));
 }
 
+/** Fixed INKY API origins by region (free-form base URLs are never accepted). */
 export const INKY_REGIONS = {
   us: 'https://api.inkyphishfence.com',
   eu: 'https://api.eu.inkyphishfence.com',
 } as const;
 
+/** Supported INKY deployment region. */
 export type InkyRegion = keyof typeof INKY_REGIONS;
 
+/** Region used when `INKY_REGION` is unset. */
 export const DEFAULT_REGION: InkyRegion = 'us';
 
+/** Static server configuration loaded from the process environment. */
 export interface ServerConfig {
   defaultRegion: InkyRegion;
   /** Test-only loopback origin (INKY_TEST_BASE_URL). Never set in production. */
@@ -78,6 +85,7 @@ export interface ServerConfig {
   maxOutputChars: number;
 }
 
+/** Thrown when environment configuration is invalid. */
 export class ConfigError extends Error {
   constructor(message: string) {
     super(message);
@@ -85,10 +93,15 @@ export class ConfigError extends Error {
   }
 }
 
+/** Type guard for {@link InkyRegion}. */
 export function isInkyRegion(value: string): value is InkyRegion {
   return Object.prototype.hasOwnProperty.call(INKY_REGIONS, value);
 }
 
+/**
+ * Parse a region string from env or a gateway header.
+ * Returns undefined for blank; throws {@link ConfigError} for unknown values.
+ */
 export function parseRegion(raw: string | undefined, source: string): InkyRegion | undefined {
   if (raw === undefined) return undefined;
   const value = raw.trim().toLowerCase();
@@ -131,6 +144,7 @@ function intFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min:
   return value;
 }
 
+/** Load {@link ServerConfig} from `env` (defaults to `process.env`). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const region = parseRegion(env.INKY_REGION, 'INKY_REGION');
   return {

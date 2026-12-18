@@ -19,6 +19,7 @@ interface UsageHistoryResponse {
   teams: Array<{ team_id: string; team_name: string; daily: Array<{ date: string; billable_mailbox_count: number }> }>;
 }
 
+/** MCP tool: current billable usage snapshot (GET /v1/usage). */
 export const usageGetTool = defineUntieredTool({
   name: "inky_usage_get",
   title: "Get INKY billable usage",
@@ -41,6 +42,7 @@ export const usageGetTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: daily usage history (GET /v1/usage/history). */
 export const usageHistoryTool = defineUntieredTool({
   name: "inky_usage_history",
   title: "Get INKY usage history",
@@ -60,7 +62,8 @@ export const usageHistoryTool = defineUntieredTool({
     if (args.start_date && args.end_date) {
       const span = (Date.parse(args.end_date) - Date.parse(args.start_date)) / 86_400_000;
       if (span < 0) reject("start_date must not be after end_date.");
-      if (span > 365) reject("The date range may not exceed 365 days.");
+      // Inclusive range: start..end has span+1 calendar days.
+      if (span + 1 > 365) reject("The date range may not exceed 365 days.");
     }
     const res = await ctx.client().get<UsageHistoryResponse>("/v1/usage/history", {
       days: args.days,

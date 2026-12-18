@@ -13,9 +13,12 @@ import type { InkyCredentials } from "./credentials.js";
 import { InkyApiError, MissingCredentialsError, RequestRejectedError, type RateLimitInfo } from "./errors.js";
 import { logger } from "./utils/logger.js";
 
+/** Single query-string value accepted by {@link toSearchParams}. */
 export type QueryValue = string | number | boolean | readonly string[] | undefined | null;
+/** Query object for GET requests (arrays become repeated keys). */
 export type Query = Record<string, QueryValue>;
 
+/** Successful INKY GET result with response metadata. */
 export interface InkyResponse<T> {
   data: T;
   status: number;
@@ -25,6 +28,7 @@ export interface InkyResponse<T> {
   keyExpiresAt?: string;
 }
 
+/** Optional test hooks for {@link InkyClient}. */
 export interface ClientDeps {
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -142,6 +146,7 @@ function isRetryable(error: InkyApiError): boolean {
   return error.code === "NETWORK_ERROR";
 }
 
+/** Read-only HTTP client for the INKY External API (GET only, no redirects). */
 export class InkyClient {
   private readonly fetchImpl: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -157,10 +162,12 @@ export class InkyClient {
     this.now = deps.now ?? Date.now;
   }
 
+  /** Configured INKY API origin for this client. */
   get baseUrl(): string {
     return this.credentials.baseUrl;
   }
 
+  /** Region label (`us` | `eu` | `test`). */
   get region(): string {
     return this.credentials.region;
   }
@@ -183,6 +190,7 @@ export class InkyClient {
     return url;
   }
 
+  /** Authenticated GET against a relative INKY path (retries 429/5xx when retryable). */
   async get<T>(path: string, query?: Query, options: { authenticated?: boolean } = {}): Promise<InkyResponse<T>> {
     const authenticated = options.authenticated ?? true;
     if (authenticated && !this.credentials.apiKey) {
@@ -211,6 +219,7 @@ export class InkyClient {
   private async once<T>(url: URL, authenticated: boolean): Promise<InkyResponse<T>> {
     const headers: Record<string, string> = { Accept: "application/json", "User-Agent": USER_AGENT };
     if (authenticated && this.credentials.apiKey) headers["X-API-Key"] = this.credentials.apiKey;
+    const endpoint = url.pathname;
 
     const started = this.now();
     let response: Response;
@@ -224,28 +233,86 @@ export class InkyClient {
     } catch (error) {
       const name = (error as Error)?.name;
       if (name === "TimeoutError" || name === "AbortError") {
-        throw new InkyApiError({ status: 0, code: "TIMEOUT", message: `INKY did not answer within ${this.config.timeoutMs} ms.` });
+        throw new InkyApiError({
+          status: 0,
+          code: "TIMEOUT",
+          message: `INKY did not answer within ${this.config.timeoutMs} ms.`,
+          endpoint,
+        });
       }
-      throw new InkyApiError({ status: 0, code: "NETWORK_ERROR", message: `Could not reach ${url.origin}: ${(error as Error)?.message ?? "unknown error"}` });
+      throw new InkyApiError({
+        status: 0,
+        code: "NETWORK_ERROR",
+        message: `Could not reach ${url.origin}: ${(error as Error)?.message ?? "unknown error"}`,
+        endpoint,
+      });
     }
 
     const requestId = response.headers.get("x-request-id") ?? undefined;
     const rateLimit = rateLimitFrom(response.headers);
-    logger.debug("INKY response", { path: url.pathname, status: response.status, ms: this.now() - started, requestId });
+    logger.debug("INKY response", { path: endpoint, status: response.status, ms: this.now() - started, requestId });
 
     if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
       await response.body?.cancel().catch(() => undefined);
-      throw new InkyApiError({ status: response.status, code: "UNEXPECTED_REDIRECT", message: "INKY answered with a redirect, which is not followed.", requestId });
+      throw new InkyApiError({
+        status: response.status,
+        code: "UNEXPECTED_REDIRECT",
+        message: "INKY answered with a redirect, which is not followed.",
+        requestId,
+        endpoint,
+      });
     }
 
-    const text = await readBodyCapped(response, this.config.maxResponseBytes);
+    let text: string;
+    try {
+      text = await readBodyCapped(response, this.config.maxResponseBytes);
+    } catch (error) {
+      if (error instanceof InkyApiError) {
+        throw new InkyApiError({
+          status: error.status || response.status,
+          code: error.code,
+          message: error.message,
+          requestId: error.requestId ?? requestId,
+          retryAfterSeconds: error.retryAfterSeconds,
+          details: error.details,
+          rateLimit: error.rateLimit ?? rateLimit,
+          endpoint: error.endpoint ?? endpoint,
+        });
+      }
+      const name = (error as Error)?.name;
+      if (name === "TimeoutError" || name === "AbortError") {
+        throw new InkyApiError({
+          status: response.status,
+          code: "TIMEOUT",
+          message: `Timed out while reading the INKY response body (${this.config.timeoutMs} ms budget).`,
+          requestId,
+          rateLimit,
+          endpoint,
+        });
+      }
+      throw new InkyApiError({
+        status: response.status,
+        code: "NETWORK_ERROR",
+        message: `Failed while reading the INKY response body: ${(error as Error)?.message ?? "unknown error"}`,
+        requestId,
+        rateLimit,
+        endpoint,
+      });
+    }
+
     let body: unknown = undefined;
     if (text.length > 0) {
       try {
         body = JSON.parse(text);
       } catch {
         if (response.ok) {
-          throw new InkyApiError({ status: response.status, code: "INVALID_RESPONSE", message: "INKY returned a non-JSON body.", requestId });
+          throw new InkyApiError({
+            status: response.status,
+            code: "INVALID_RESPONSE",
+            message: "INKY returned a non-JSON body.",
+            requestId,
+            endpoint,
+          });
         }
       }
     }
@@ -262,6 +329,7 @@ export class InkyClient {
         retryAfterSeconds: parseRetryAfter(response.headers.get("retry-after"), this.now()),
         details: envelope?.details,
         rateLimit,
+        endpoint,
       });
     }
 

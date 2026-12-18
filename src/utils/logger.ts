@@ -16,6 +16,7 @@ export function maskInkyKey(value: string): string {
   return value.replace(INKY_KEY_PATTERN, (match) => `${match.slice(0, 16)}…[redacted]`);
 }
 
+/** Deep-redact credential-looking keys and mask INKY API keys in log context. */
 export function redact(value: unknown, depth = 0): unknown {
   if (depth > 6) return "[depth-limit]";
   if (typeof value === "string") return maskInkyKey(value);
@@ -52,6 +53,7 @@ function log(level: LogLevel, message: string, context?: unknown): void {
   console.error(`${prefix} ${contextStr}`);
 }
 
+/** Stderr logger that never writes to stdout (stdio MCP safety). */
 export const logger = {
   debug: (msg: string, ctx?: unknown) => log("debug", msg, ctx),
   info: (msg: string, ctx?: unknown) => log("info", msg, ctx),

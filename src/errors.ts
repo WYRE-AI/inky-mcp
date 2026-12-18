@@ -4,14 +4,21 @@
  * the API key or request headers.
  */
 
+import { createHash } from "node:crypto";
 import { logger, maskInkyKey } from "./utils/logger.js";
 
+/** Parsed rate-limit headers from an INKY response, when present. */
 export interface RateLimitInfo {
   limit?: number;
   remaining?: number;
   reset?: number;
 }
 
+/**
+ * Error raised for a failed INKY HTTP call. `details` and the upstream
+ * `message` stay server-side; client tool results expose only a generic
+ * payload (SEC L1).
+ */
 export class InkyApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -19,6 +26,8 @@ export class InkyApiError extends Error {
   readonly retryAfterSeconds?: number;
   readonly details?: unknown;
   readonly rateLimit?: RateLimitInfo;
+  /** Relative API path that failed (never includes query secrets). */
+  readonly endpoint?: string;
 
   constructor(init: {
     status: number;
@@ -28,6 +37,7 @@ export class InkyApiError extends Error {
     retryAfterSeconds?: number;
     details?: unknown;
     rateLimit?: RateLimitInfo;
+    endpoint?: string;
   }) {
     super(maskInkyKey(init.message));
     this.name = "InkyApiError";
@@ -37,6 +47,7 @@ export class InkyApiError extends Error {
     this.retryAfterSeconds = init.retryAfterSeconds;
     this.details = init.details;
     this.rateLimit = init.rateLimit;
+    this.endpoint = init.endpoint;
   }
 }
 
@@ -86,25 +97,37 @@ const GUIDANCE: Record<string, string> = {
   INVALID_RESPONSE: "INKY returned a response that was not valid JSON.",
 };
 
+/** Look up operator guidance for a known INKY / sidecar error code. */
 export function guidanceFor(code: string): string | undefined {
   return GUIDANCE[code];
 }
 
+/** First 16 hex chars of SHA-256 over a value, for allowlisted server logs (no PII). */
+function sha256_16(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const raw = typeof value === "string" ? value : JSON.stringify(value);
+    return createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  } catch {
+    return "unserializable";
+  }
+}
+
 /**
  * Render any error as the text block a tool returns with isError: true.
- * Upstream `code` and `details` stay server-side only (SEC L1).
+ * Upstream `code` and `details` stay server-side only (SEC L1). Server logs
+ * allowlist status/code/request id/endpoint plus hashed digests — never raw
+ * message or details (which may contain customer PII).
  */
 export function formatToolError(error: unknown): string {
   if (error instanceof InkyApiError) {
-    logger.warn("INKY API error (server-side details)", {
+    logger.warn("INKY API error", {
       http_status: error.status,
       code: error.code,
-      message: error.message,
-      guidance: guidanceFor(error.code),
       request_id: error.requestId,
-      retry_after_seconds: error.retryAfterSeconds,
-      details: error.details,
-      rate_limit: error.rateLimit,
+      endpoint: error.endpoint,
+      message_sha256_16: sha256_16(error.message),
+      details_sha256_16: sha256_16(error.details),
     });
     const payload: Record<string, unknown> = {
       error: {

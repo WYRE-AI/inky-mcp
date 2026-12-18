@@ -23,6 +23,7 @@ interface BillableUsersResponse {
   pagination: Pagination;
 }
 
+/** MCP tool: `billableUsersListTool`. */
 export const billableUsersListTool = defineUntieredTool({
   name: 'inky_billable_users_list',
   title: 'List INKY billable users',

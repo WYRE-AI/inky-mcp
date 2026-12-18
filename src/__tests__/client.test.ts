@@ -97,4 +97,29 @@ describe('InkyClient', () => {
       expect((error as Error).message).toContain('[redacted]');
     }
   });
+
+  it('normalizes body-stream failures to InkyApiError with status and request id', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"partial":'));
+        controller.error(new TypeError('network truncated'));
+      },
+    });
+    const { fetch } = mockFetch(
+      () =>
+        new Response(stream, {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'x-request-id': 'req-body-fail' },
+        }),
+    );
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 0 }), { fetch });
+    await expect(client.get('/v1/usage')).rejects.toMatchObject({
+      name: 'InkyApiError',
+      status: 503,
+      code: 'NETWORK_ERROR',
+      requestId: 'req-body-fail',
+      endpoint: '/v1/usage',
+    } satisfies Partial<InkyApiError>);
+  });
 });
+

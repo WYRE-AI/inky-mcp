@@ -10,6 +10,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { INKY_REGIONS, parseRegion, type InkyRegion, type ServerConfig } from './config.js';
 import { MissingCredentialsError } from './errors.js';
 
+/** Credentials for one INKY API call (key never logged). */
 export interface InkyCredentials {
   /** INKY API key, sent as X-API-Key. Undefined only for unauthenticated calls such as /v1/status. */
   apiKey?: string;
@@ -18,9 +19,12 @@ export interface InkyCredentials {
   region: InkyRegion | 'test';
 }
 
+/** Lazy resolver used by the MCP server for each tool call. */
 export type CredentialResolver = () => InkyCredentials;
 
+/** Gateway header carrying the tenant INKY API key (Node lowercases names). */
 export const GATEWAY_API_KEY_HEADER = 'x-inky-api-key';
+/** Optional gateway header selecting `us` or `eu`. */
 export const GATEWAY_REGION_HEADER = 'x-inky-region';
 
 const API_KEY_PATTERN = /^[\x21-\x7e]{8,512}$/;
@@ -38,6 +42,10 @@ export function normaliseApiKey(raw: string | undefined): string | undefined {
   return value;
 }
 
+/**
+ * Resolve the INKY origin for a call. Prefers `testBaseUrl` when set;
+ * otherwise uses the requested or default region from {@link INKY_REGIONS}.
+ */
 export function resolveBaseUrl(
   config: ServerConfig,
   requestedRegion?: InkyRegion,
@@ -62,6 +70,7 @@ function headerValue(value: string | string[] | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+/** Result of extracting gateway credentials from request headers. */
 export type GatewayCredentialResult =
   | { ok: true; credentials: InkyCredentials }
   | { ok: false; status: number; body: Record<string, unknown> };

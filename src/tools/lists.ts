@@ -25,6 +25,7 @@ function entriesResult(scope: string, key: string, rows: Entry[] | undefined, pa
   return { scope, ...pageInfo(pagination, list.length), [key]: list.map((e) => compact(e)) };
 }
 
+/** MCP tool: `inky_allow_list_list`. */
 export const allowListListTool = defineUntieredTool({
   name: "inky_allow_list_list",
   title: "List INKY allow-list rules",
@@ -59,6 +60,7 @@ export const allowListListTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_allow_list_get`. */
 export const allowListGetTool = defineUntieredTool({
   name: "inky_allow_list_get",
   title: "Get INKY allow-list rule",
@@ -71,6 +73,7 @@ export const allowListGetTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_block_list_list`. */
 export const blockListListTool = defineUntieredTool({
   name: "inky_block_list_list",
   title: "List INKY block-list rules",
@@ -110,6 +113,7 @@ export const blockListListTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_block_list_get`. */
 export const blockListGetTool = defineUntieredTool({
   name: "inky_block_list_get",
   title: "Get INKY block-list rule",
@@ -122,6 +126,7 @@ export const blockListGetTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_vips_list`. */
 export const vipsListTool = defineUntieredTool({
   name: "inky_vips_list",
   title: "List INKY VIPs",
@@ -149,6 +154,7 @@ export const vipsListTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_vips_get`. */
 export const vipsGetTool = defineUntieredTool({
   name: "inky_vips_get",
   title: "Get INKY VIP",
@@ -161,6 +167,7 @@ export const vipsGetTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_admins_list`. */
 export const adminsListTool = defineUntieredTool({
   name: "inky_admins_list",
   title: "List INKY console admins",
@@ -188,6 +195,7 @@ export const adminsListTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_admins_get`. */
 export const adminsGetTool = defineUntieredTool({
   name: "inky_admins_get",
   title: "Get INKY admin on a team",
@@ -206,6 +214,7 @@ export const adminsGetTool = defineUntieredTool({
   },
 });
 
+/** MCP tool: `inky_result_types_list`. */
 export const resultTypesTool = defineUntieredTool({
   name: "inky_result_types_list",
   title: "List INKY verdict types",

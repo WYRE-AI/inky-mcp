@@ -1,0 +1,51 @@
+{
+  "name": "@wyre-ai/inky-mcp",
+  "version": "0.1.0",
+  "description": "WYRE-owned MCP sidecar for the INKY Phish Fence External API — read-only billing/mailbox counts, teams, and estate discovery",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "inky-mcp": "./dist/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/WYRE-AI/inky-mcp"
+  },
+  "homepage": "https://github.com/WYRE-AI/inky-mcp",
+  "scripts": {
+    "build": "tsup",
+    "prebuild": "npm run clean",
+    "dev": "tsup --watch",
+    "start": "node dist/index.js",
+    "start:http": "MCP_TRANSPORT=http node dist/http.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "inky",
+    "phish-fence",
+    "email-security",
+    "mcp",
+    "msp",
+    "model-context-protocol"
+  ],
+  "author": "WYRE Technology",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.1",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@vitest/coverage-v8": "^3.2.7",
+    "tsup": "^8.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.7"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

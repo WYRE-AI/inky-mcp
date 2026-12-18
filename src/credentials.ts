@@ -1,9 +1,9 @@
 /**
  * Per-call credential resolution.
  *
- * - stdio / AUTH_MODE=env: INKY_API_KEY from the environment.
- * - AUTH_MODE=gateway: X-Inky-Api-Key (+ optional X-Inky-Region) per request;
- *   never falls back to the environment key.
+ * - stdio / AUTH_MODE=env: INKY_API_KEY from the environment; region from INKY_REGION / default.
+ * - AUTH_MODE=gateway: X-Inky-Api-Key and X-Inky-Region required per request;
+ *   never falls back to the environment key or the process default region.
  */
 
 import type { IncomingHttpHeaders } from 'node:http';
@@ -24,7 +24,7 @@ export type CredentialResolver = () => InkyCredentials;
 
 /** Gateway header carrying the tenant INKY API key (Node lowercases names). */
 export const GATEWAY_API_KEY_HEADER = 'x-inky-api-key';
-/** Optional gateway header selecting `us` or `eu`. */
+/** Required gateway header selecting `us` or `eu` (no process-default fallback). */
 export const GATEWAY_REGION_HEADER = 'x-inky-region';
 
 const API_KEY_PATTERN = /^[\x21-\x7e]{8,512}$/;
@@ -99,28 +99,48 @@ export function gatewayCredentialsFromHeaders(headers: IncomingHttpHeaders, conf
       body: {
         error: 'Missing credentials',
         message: 'Gateway mode requires the X-Inky-Api-Key header on every request.',
-        required: ['X-Inky-Api-Key'],
-        optional: ['X-Inky-Region (us | eu)'],
+        required: ['X-Inky-Api-Key', 'X-Inky-Region'],
       },
     };
   }
   try {
     const regionHeader = headers[GATEWAY_REGION_HEADER];
-    // Present-but-blank must not fall through to the configured default region:
-    // that can send a tenant key to the wrong INKY origin. Omit the header to
-    // default; send us|eu explicitly when selecting a region.
-    if (headerPresent(regionHeader) && headerValue(regionHeader) === undefined) {
+    // Gateway must forward the tenant's home region. Missing, blank, or unknown
+    // must not fall through to the process-wide default — that can send a key
+    // to the wrong INKY origin before INKY rejects it.
+    if (!headerPresent(regionHeader)) {
+      return {
+        ok: false,
+        status: 400,
+        body: {
+          error: 'Missing region',
+          message:
+            'Gateway mode requires the X-Inky-Region header (us | eu) on every request. The process default region is not used.',
+          required: ['X-Inky-Api-Key', 'X-Inky-Region'],
+        },
+      };
+    }
+    if (headerValue(regionHeader) === undefined) {
       return {
         ok: false,
         status: 400,
         body: {
           error: 'Invalid region',
-          message:
-            'X-Inky-Region was supplied but empty. Omit the header to use the configured default, or send us or eu.',
+          message: 'X-Inky-Region was supplied but empty. Send us or eu.',
         },
       };
     }
     const region = parseRegion(headerValue(regionHeader), 'X-Inky-Region');
+    if (region === undefined) {
+      return {
+        ok: false,
+        status: 400,
+        body: {
+          error: 'Invalid region',
+          message: 'X-Inky-Region was supplied but empty. Send us or eu.',
+        },
+      };
+    }
     const { baseUrl, region: resolvedRegion } = resolveBaseUrl(config, region);
     return { ok: true, credentials: { apiKey, baseUrl, region: resolvedRegion } };
   } catch (error) {

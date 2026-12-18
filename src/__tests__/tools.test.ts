@@ -312,10 +312,16 @@ describe('fitToBudget', () => {
     expect(parsed.records ?? []).toEqual([]);
     expect(parsed.omitted_records_truncated).toBe(true);
     expect(parsed.omitted_count).toBe(250);
-    const omitted = (parsed.omitted_records as unknown[]) ?? [];
+    const omitted = (parsed.omitted_records as Array<{ team_id: string; record_id: string }>) ?? [];
     expect(omitted.length).toBeGreaterThan(0);
     expect(omitted.length).toBeLessThan(250);
     expect(parsed.omitted_records_continuation).toMatch(/smaller limit/i);
+    const originalIds = new Set(records.map((r) => `${r.team_id}\0${r.record_id}`));
+    const deliveredKeys = omitted.map((r) => `${r.team_id}\0${r.record_id}`);
+    expect(new Set(deliveredKeys).size).toBe(deliveredKeys.length);
+    for (const key of deliveredKeys) {
+      expect(originalIds.has(key)).toBe(true);
+    }
   });
 
   it('prefers the complete omitted_records envelope when it fits (monotonic)', () => {

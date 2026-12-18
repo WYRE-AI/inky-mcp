@@ -146,6 +146,7 @@ describe('request body limits', () => {
         'content-type': 'application/json',
         'x-gateway-s2s': signS2sHeader(SECRET),
         'x-inky-api-key': KEY_A,
+        'x-inky-region': 'us',
       },
       body: oversized,
     });
@@ -166,6 +167,7 @@ describe('request body limits', () => {
         'content-type': 'application/json',
         'x-gateway-s2s': signS2sHeader(SECRET),
         'x-inky-api-key': KEY_A,
+        'x-inky-region': 'us',
       },
       duplex: 'half',
       body: stream,
@@ -186,6 +188,7 @@ describe('request body limits', () => {
         'content-type': 'application/json',
         'x-gateway-s2s': signS2sHeader(SECRET),
         'x-inky-api-key': KEY_A,
+        'x-inky-region': 'us',
       },
       duplex: 'half',
       body: chunkedBody([payload]),
@@ -295,8 +298,27 @@ describe('HTTP endpoints', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('rejects missing X-Inky-Region with 400 before any upstream call', async () => {
+    const { base, requests } = await start({ AUTH_MODE: 'gateway' });
+    const res = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-gateway-s2s': signS2sHeader(SECRET),
+        'x-inky-api-key': KEY_A,
+      },
+      body: '{}',
+    });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: 'Missing region',
+      required: expect.arrayContaining(['X-Inky-Region']),
+    });
+    expect(requests).toHaveLength(0);
+  });
+
   it('rejects invalid X-Inky-Region with 400', async () => {
-    const { base } = await start({ AUTH_MODE: 'gateway' });
+    const { base, requests } = await start({ AUTH_MODE: 'gateway' });
     const res = await fetch(`${base}/mcp`, {
       method: 'POST',
       headers: {
@@ -309,6 +331,7 @@ describe('HTTP endpoints', () => {
     });
     expect(res.status).toBe(400);
     expect(await res.text()).toMatch(/region/i);
+    expect(requests).toHaveLength(0);
   });
 
   it('rejects blank or whitespace-only X-Inky-Region with 400 (does not default)', async () => {
@@ -328,6 +351,26 @@ describe('HTTP endpoints', () => {
       expect(await res.text()).toMatch(/region/i);
     }
     expect(requests).toHaveLength(0);
+  });
+
+  it('forwards an explicit X-Inky-Region to the matching INKY host', async () => {
+    const { base, requests } = await start({ AUTH_MODE: 'gateway' }, () =>
+      json({
+        teams: [],
+        pagination: { next_cursor: null, limit: 50 },
+      }),
+    );
+    const client = await mcpClient(base, {
+      'x-gateway-s2s': signS2sHeader(SECRET),
+      'x-inky-api-key': KEY_A,
+      'x-inky-region': 'us',
+      'x-conduit-tool-tiers': 'read,admin',
+    });
+    const result = await client.callTool({ name: 'inky_teams_list', arguments: {} });
+    expect(result.isError).toBeFalsy();
+    expect(requests.some((r) => r.url.origin === 'https://api.inkyphishfence.com')).toBe(true);
+    expect(requests.every((r) => r.url.origin !== 'https://api.eu.inkyphishfence.com')).toBe(true);
+    await client.close();
   });
 
   it('forwards the per-request API key and region to INKY, not the env key', async () => {

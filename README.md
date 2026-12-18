@@ -12,13 +12,13 @@ Design reference: [WYRE-AI/conduit#2961](https://github.com/WYRE-AI/conduit/pull
 | --- | --- |
 | `AUTH_MODE` | `gateway` (required; only `gateway` \| `env` accepted — blank/unset/unknown refuse to listen) |
 | Endpoints | `POST /mcp`, `GET /health` |
-| Tenant headers | `X-Inky-Api-Key` (required), `X-Inky-Region` (`us` \| `eu`, optional; default `us`) |
+| Tenant headers | `X-Inky-Api-Key` (required), `X-Inky-Region` (`us` \| `eu`, **required** — gateway must forward the tenant region; no process-default fallback) |
 | Tool tiers | `X-Conduit-Tool-Tiers` **required** in gateway mode (Conduit always sends it for `forwardToolTiers` vendors; empty = no tools) |
 | Upstream auth | `X-API-Key` (mapped from the gateway header) |
 | Region hosts | `us` → `https://api.inkyphishfence.com`, `eu` → `https://api.eu.inkyphishfence.com` |
 | S2S | `X-Gateway-S2S` HMAC over `CONDUIT_S2S_SECRET` (fail-closed on empty/placeholder) |
 
-Any other region returns **400**. Free-form base URLs are never accepted. The API key is never logged.
+Missing, blank, or unknown `X-Inky-Region` returns **400** before any upstream call (the process `INKY_REGION` / default is used only in `AUTH_MODE=env` / stdio). Free-form base URLs are never accepted. The API key is never logged.
 
 **Ingress:** Deploy the sidecar behind internal-only ingress so only Conduit can reach `POST /mcp`. The sidecar does not authenticate Conduit's tier decision beyond requiring `X-Conduit-Tool-Tiers` (missing → 400; blank → zero tools; unknown tokens → 400). S2S proves the caller shares `CONDUIT_S2S_SECRET`; it does not bind tiers into the HMAC.
 

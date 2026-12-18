@@ -140,6 +140,7 @@ describe('HTTP tier narrowing', () => {
         headers: {
           'x-gateway-s2s': signS2sHeader(SECRET),
           'x-inky-api-key': KEY,
+          'x-inky-region': 'us',
           'x-conduit-tool-tiers': 'read',
         },
       },
@@ -181,6 +182,7 @@ describe('HTTP tier narrowing', () => {
           'content-type': 'application/json',
           'x-gateway-s2s': signS2sHeader(SECRET),
           'x-inky-api-key': KEY,
+          'x-inky-region': 'us',
           ...(tiers === undefined ? {} : { 'x-conduit-tool-tiers': tiers }),
         },
         body: JSON.stringify({ jsonrpc: '2.0', method: 'ping', id: 1 }),

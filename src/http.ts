@@ -17,9 +17,11 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   narrowTiers,
   parseToolTiers,
+  resolveGatewayToolTiers,
   TOOL_TIERS_ENV,
   TOOL_TIERS_HEADER,
   type ServerConfig,
+  type ToolTier,
 } from './config.js';
 import {
   envCredentialResolver,
@@ -262,7 +264,19 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
     }
 
     const requested = tierHeader(req);
-    const enabledTiers = narrowTiers(configuredTiers, requested);
+    let enabledTiers: ReadonlySet<ToolTier>;
+    if (gatewayMode) {
+      // Fail-closed: Conduit always sends X-Conduit-Tool-Tiers (empty = no
+      // access). Missing / unknown must not fall back to the process tier set.
+      const resolved = resolveGatewayToolTiers(configuredTiers, requested);
+      if (!resolved.ok) {
+        sendJson(res, resolved.status, resolved.body);
+        return;
+      }
+      enabledTiers = resolved.tiers;
+    } else {
+      enabledTiers = narrowTiers(configuredTiers, requested);
+    }
     if (requested !== undefined && enabledTiers.size < configuredTiers.size) {
       logger.debug('Tool tiers narrowed by header', {
         configured: [...configuredTiers],

@@ -16,6 +16,13 @@ export type ToolTier = 'read' | 'admin';
 /** All recognized Conduit tool tiers. */
 export const ALL_TIERS: readonly ToolTier[] = ['read', 'admin'];
 
+/**
+ * Fleet vocabulary Conduit may put in `X-Conduit-Tool-Tiers` (PermissionTier
+ * excluding `none`). Tokens outside this set are rejected in gateway mode.
+ * This sidecar only enables `read` | `admin` from that list (`write` is ignored).
+ */
+export const FLEET_TIER_TOKENS = ['read', 'write', 'admin'] as const;
+
 /** Default: expose every classified tool. Conduit may narrow per request. */
 export const DEFAULT_TIERS: readonly ToolTier[] = ['read', 'admin'];
 
@@ -49,6 +56,7 @@ export function parseToolTiers(raw: string | undefined): ReadonlySet<ToolTier> {
  * Intersects configured tiers with a per-request header. Unknown or
  * not-configured entries are dropped. A present header that names no
  * configured tier (including empty) yields an empty set.
+ * Prefer {@link resolveGatewayToolTiers} in AUTH_MODE=gateway (fail-closed).
  */
 export function narrowTiers(configured: ReadonlySet<ToolTier>, header: string | undefined): ReadonlySet<ToolTier> {
   if (header === undefined) return configured;
@@ -59,6 +67,55 @@ export function narrowTiers(configured: ReadonlySet<ToolTier>, header: string | 
       .filter(Boolean),
   );
   return new Set(ALL_TIERS.filter((t) => configured.has(t) && requested.has(t)));
+}
+
+/** Result of fail-closed gateway tier-header resolution. */
+export type GatewayToolTiersResult =
+  | { ok: true; tiers: ReadonlySet<ToolTier> }
+  | { ok: false; status: number; body: Record<string, unknown> };
+
+/**
+ * Gateway-mode tier resolution. Conduit always sends `X-Conduit-Tool-Tiers`
+ * for `forwardToolTiers` vendors (empty string = no access, never omitted).
+ * Missing header → 400. Blank → empty set (zero tools). Tokens outside the
+ * fleet vocabulary (`read`|`write`|`admin`) → 400. Known fleet tokens that
+ * this sidecar does not implement (`write`) are ignored when intersecting.
+ */
+export function resolveGatewayToolTiers(
+  configured: ReadonlySet<ToolTier>,
+  header: string | undefined,
+): GatewayToolTiersResult {
+  if (header === undefined) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        error: 'Missing tool tiers',
+        message:
+          'Gateway mode requires the X-Conduit-Tool-Tiers header on every request (Conduit always sends it; omit is not allowed).',
+        required: ['X-Conduit-Tool-Tiers'],
+      },
+    };
+  }
+  const parts = header
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  const unknown = parts.filter((p) => !(FLEET_TIER_TOKENS as readonly string[]).includes(p));
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      status: 400,
+      body: {
+        error: 'Invalid tool tiers',
+        message: `X-Conduit-Tool-Tiers contains unknown tier(s): ${unknown.join(', ')}. Allowed: ${FLEET_TIER_TOKENS.join(', ')}.`,
+      },
+    };
+  }
+  // Blank / whitespace-only (or only non-implemented fleet tokens like write)
+  // → empty set: Conduit's "no access" signal, never the process tier set.
+  const tiers = new Set(ALL_TIERS.filter((t) => configured.has(t) && parts.includes(t)));
+  return { ok: true, tiers };
 }
 
 /** Fixed INKY API origins by region (free-form base URLs are never accepted). */

@@ -191,11 +191,17 @@ export const reportedMailGetTool = defineUntieredTool({
   title: "Get INKY reported-mail record",
   domain: "reported_mail",
   description:
-    "Get one reported-mail record with its items and user reports (beta; needs reported_mail.read). Works for records that already left the queue (fully remediated), so the outcome of a report is always readable. Unlike list, get does not cap reports per item — fitToBudget shortens only if the full projection exceeds the output budget.",
+    "Get one reported-mail record with its items and user reports (beta; needs reported_mail.read). Works for records that already left the queue (fully remediated), so the outcome of a report is always readable. Unlike list, get does not cap reports per item. Limits: max_items is a prefix of the upstream item list (default 100, hard max 500) — lowering it cannot reach later items; there is no item offset/cursor. If even the first projected item exceeds INKY_MAX_OUTPUT_CHARS, fitToBudget may drop items without returning their ids — raise the budget or narrow with max_items when the first items still fit.",
   inputSchema: {
     team_id: z.string().min(1).max(256).describe("team_id of the record, as returned by inky_reported_mail_list."),
     record_id: opaqueIdSchema("Record id (UUID)"),
-    max_items: z.number().int().min(1).max(500).optional().describe("Items to show (default 100)."),
+    max_items: z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .describe("Prefix of items to show (default 100, max 500). Not an offset — later items need a higher max or are unreachable in v1."),
   },
   handler: async (args, ctx) => {
     const res = await ctx.client().get<ReportedMailRecord>(

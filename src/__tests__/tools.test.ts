@@ -255,6 +255,36 @@ describe('fitToBudget', () => {
     expect(parsed.records ?? []).toEqual([]);
     expect(parsed.omitted_records).toEqual([{ team_id: 'team-a', record_id: 'huge-1' }]);
     expect(parsed.poll_from_withheld).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(500);
+  });
+
+  it('packs omitted_records within the budget and sets truncated continuation when needed', () => {
+    const records = Array.from({ length: 200 }, (_, i) => ({
+      record_id: `rec-${String(i).padStart(4, '0')}-${'x'.repeat(40)}`,
+      team_id: `team-${String(i).padStart(4, '0')}-${'y'.repeat(40)}`,
+      blob: 'z'.repeat(200),
+    }));
+    const text = fitToBudget(
+      {
+        returned: records.length,
+        has_more: false,
+        next_cursor: null,
+        poll_from: '2026-12-18T00:00:00Z',
+        records,
+      },
+      1_200,
+    );
+    expect(text.length).toBeLessThanOrEqual(1_200);
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed.delivery_incomplete).toBe(true);
+    expect(parsed.omitted_count).toBeGreaterThan(0);
+    const omitted = (parsed.omitted_records as unknown[]) ?? [];
+    if (parsed.omitted_records_truncated === true) {
+      expect(omitted.length).toBeLessThan(parsed.omitted_count as number);
+      expect(parsed.omitted_records_continuation).toMatch(/smaller limit/i);
+    } else {
+      expect(omitted.length).toBe(parsed.omitted_count);
+    }
   });
 
   it('does not rewrite returned when trimming a sibling series (daily_totals)', () => {

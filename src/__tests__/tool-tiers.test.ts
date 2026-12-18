@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_TIERS, DEFAULT_TIERS, narrowTiers, parseToolTiers } from '../config.js';
+import {
+  ALL_TIERS,
+  DEFAULT_TIERS,
+  narrowTiers,
+  parseToolTiers,
+  resolveGatewayToolTiers,
+} from '../config.js';
 import { ALL_TOOLS, PII_ADMIN_TOOLS, TOOL_TIERS, getTools, listToolNames } from '../tools/index.js';
 import { signS2sHeader } from '../s2s-verify.js';
 import { loadConfig } from '../config.js';
@@ -75,6 +81,29 @@ describe('SEC-reviewed runtime tiers', () => {
     expect([...narrowTiers(configured, 'write,admin')]).toEqual(['admin']);
   });
 
+  it('gateway tier resolution fails closed for missing/unknown; blank is zero tools', () => {
+    const configured = parseToolTiers('read,admin');
+    expect(resolveGatewayToolTiers(configured, undefined)).toMatchObject({
+      ok: false,
+      status: 400,
+      body: { error: 'Missing tool tiers' },
+    });
+    expect(resolveGatewayToolTiers(configured, '')).toEqual({ ok: true, tiers: new Set() });
+    expect(resolveGatewayToolTiers(configured, '   ')).toEqual({ ok: true, tiers: new Set() });
+    expect(resolveGatewayToolTiers(configured, 'superuser')).toMatchObject({
+      ok: false,
+      status: 400,
+      body: { error: 'Invalid tool tiers' },
+    });
+    // Conduit admin callers send read,write,admin — write is fleet-known but not enabled here.
+    const adminForward = resolveGatewayToolTiers(configured, 'read,write,admin');
+    expect(adminForward.ok).toBe(true);
+    if (adminForward.ok) expect([...adminForward.tiers].sort()).toEqual(['admin', 'read']);
+    const readOnly = resolveGatewayToolTiers(configured, 'read');
+    expect(readOnly.ok).toBe(true);
+    if (readOnly.ok) expect([...readOnly.tiers]).toEqual(['read']);
+  });
+
   it('every tool stays read-only annotated at the handler level', () => {
     // Annotations are applied in createMcpServer; registry itself is v1 read-only surface.
     expect(ALL_TOOLS.every((t) => !/create|update|delete|remediate|dismiss|batch/i.test(t.name))).toBe(true);
@@ -127,5 +156,52 @@ describe('HTTP tier narrowing', () => {
       expect(tool._meta?.['wyre/tier']).toBe('read');
     }
     await client.close();
+  });
+
+  it('gateway rejects missing, blank-as-zero-tools, and unknown X-Conduit-Tool-Tiers', async () => {
+    const mock = mockFetch(() => json({}));
+    const server = await startHttpServer({
+      config: loadConfig({}),
+      env: {
+        MCP_HTTP_PORT: '0',
+        MCP_HTTP_HOST: '127.0.0.1',
+        CONDUIT_S2S_SECRET: SECRET,
+        AUTH_MODE: 'gateway',
+        INKY_TOOL_TIERS: 'read,admin',
+      },
+      clientDeps: { fetch: mock.fetch },
+    });
+    servers.push(server);
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+    const post = (tiers: string | undefined) =>
+      fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-gateway-s2s': signS2sHeader(SECRET),
+          'x-inky-api-key': KEY,
+          ...(tiers === undefined ? {} : { 'x-conduit-tool-tiers': tiers }),
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'ping', id: 1 }),
+      });
+
+    const missing = await post(undefined);
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ error: 'Missing tool tiers' });
+
+    const unknown = await post('not-a-tier');
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({ error: 'Invalid tool tiers' });
+
+    // Blank is Conduit's "no access" signal: not a 400, and resolves to zero tools
+    // (unit-tested via resolveGatewayToolTiers). Empty MCP toolsets can make the
+    // SDK handshake awkward, so assert HTTP acceptance here only.
+    const blank = await post('');
+    expect(blank.status).not.toBe(400);
+    expect(blank.status).not.toBe(401);
+    const blankWs = await post('   ');
+    expect(blankWs.status).not.toBe(400);
+    expect(blankWs.status).not.toBe(401);
   });
 });

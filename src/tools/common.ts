@@ -142,11 +142,83 @@ function truncationEnvelope(message: string, meta?: Record<string, unknown>): st
   );
 }
 
+type OmittedRecordId = { team_id: string; record_id: string };
+
+/**
+ * Pack a recovery envelope that never exceeds `maxChars`. Prefers as many
+ * `omitted_records` ids as fit; when the full list cannot fit, sets
+ * `omitted_records_truncated` + continuation hint and keeps `omitted_count`.
+ */
+function fitRecoveryEnvelope(obj: Record<string, unknown>, maxChars: number): string {
+  const all: OmittedRecordId[] = Array.isArray(obj.omitted_records)
+    ? (obj.omitted_records as OmittedRecordId[]).filter(
+        (r) => r && typeof r.team_id === "string" && typeof r.record_id === "string",
+      )
+    : [];
+  const total = all.length;
+  const continuation =
+    "Rerun the list with a smaller limit so more omitted_records fit the output budget; fetch each delivered id via inky_reported_mail_get.";
+
+  const build = (keep: number): Record<string, unknown> => {
+    const truncated = keep < total;
+    // Intentionally omit bulky `output_truncated` here so recovery ids fit.
+    const meta: Record<string, unknown> = {
+      delivery_incomplete: true,
+      omitted_count: total,
+      omitted_records: all.slice(0, keep),
+    };
+    if (obj.poll_from_withheld === true) meta.poll_from_withheld = true;
+    if (truncated) {
+      meta.omitted_records_truncated = true;
+      meta.omitted_records_continuation = continuation;
+    }
+    return {
+      ...meta,
+      error: {
+        code: "OUTPUT_TOO_LARGE",
+        message: "Result exceeded INKY_MAX_OUTPUT_CHARS after emptying truncatable arrays.",
+      },
+    };
+  };
+
+  // Binary search the largest prefix of omitted_records that fits.
+  let lo = 0;
+  let hi = total;
+  let best = build(0);
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = build(mid);
+    const text = JSON.stringify(candidate, null, 2);
+    if (text.length <= maxChars) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  let text = JSON.stringify(best, null, 2);
+  if (text.length <= maxChars) return text;
+
+  // Even zero ids overflow (tiny budget): drop optional metadata.
+  const minimal = {
+    delivery_incomplete: true,
+    error: { code: "OUTPUT_TOO_LARGE", message: "Result exceeded INKY_MAX_OUTPUT_CHARS." },
+    omitted_count: total,
+    omitted_records: [] as OmittedRecordId[],
+    omitted_records_truncated: total > 0,
+    omitted_records_continuation: total > 0 ? continuation : undefined,
+  };
+  text = JSON.stringify(minimal, null, 2);
+  if (text.length <= maxChars) return text;
+  return truncationEnvelope("Result exceeded INKY_MAX_OUTPUT_CHARS and could not be shortened safely.");
+}
+
 /**
  * Serialise a tool result within the output budget. If it is too large, the
  * largest top-level arrays are shortened (never cut mid-JSON). When rows are
  * omitted, pagination / poll cursors are withheld so callers do not advance
- * past undelivered work. Fallback output is always valid JSON.
+ * past undelivered work. Fallback output is always valid JSON and never
+ * exceeds `maxChars`.
  */
 export function fitToBudget(result: unknown, maxChars: number): string {
   let text = JSON.stringify(result, null, 2);
@@ -164,7 +236,7 @@ export function fitToBudget(result: unknown, maxChars: number): string {
     // callers can still fetch each omitted row via inky_reported_mail_get.
     if (field === "records" && shown < full.length) {
       const prior = Array.isArray(obj.omitted_records)
-        ? (obj.omitted_records as Array<{ team_id: string; record_id: string }>)
+        ? (obj.omitted_records as OmittedRecordId[])
         : [];
       const seen = new Set(prior.map((r) => `${r.team_id}\0${r.record_id}`));
       const omittedIds = [...prior];
@@ -220,24 +292,14 @@ export function fitToBudget(result: unknown, maxChars: number): string {
     text = JSON.stringify(obj, null, 2);
     if (text.length <= maxChars) return text;
 
-    // Recovery metadata arrays must not be trimmed away for budget.
+    // Recovery metadata arrays must not be trimmed away for budget in-loop;
+    // the final recovery envelope packs as many ids as fit.
     const protectedArrays = new Set(["omitted_records"]);
     const arrayKeys = Object.keys(obj).filter(
       (k) => !protectedArrays.has(k) && Array.isArray(obj[k]) && (obj[k] as unknown[]).length > 0,
     );
     if (arrayKeys.length === 0) {
-      const meta: Record<string, unknown> = {};
-      if (Array.isArray(obj.omitted_records) && (obj.omitted_records as unknown[]).length > 0) {
-        meta.omitted_records = obj.omitted_records;
-      }
-      if (obj.poll_from_withheld === true) meta.poll_from_withheld = true;
-      if (obj.output_truncated && typeof obj.output_truncated === "object") {
-        meta.output_truncated = obj.output_truncated;
-      }
-      return truncationEnvelope(
-        "Result exceeded INKY_MAX_OUTPUT_CHARS after emptying truncatable arrays.",
-        meta,
-      );
+      return fitRecoveryEnvelope(obj, maxChars);
     }
 
     const key = arrayKeys.reduce((a, b) =>

@@ -307,6 +307,7 @@ describe('HTTP endpoints', () => {
       'x-gateway-s2s': signS2sHeader(SECRET),
       'x-inky-api-key': KEY_A,
       'x-inky-region': 'eu',
+      'x-conduit-tool-tiers': 'read,admin',
     });
     const result = await client.callTool({ name: 'inky_teams_list', arguments: {} });
     expect(result.isError).toBeFalsy();
@@ -341,11 +342,13 @@ describe('HTTP endpoints', () => {
       'x-gateway-s2s': signS2sHeader(SECRET),
       'x-inky-api-key': KEY_A,
       'x-inky-region': 'eu',
+      'x-conduit-tool-tiers': 'read,admin',
     });
     const b = await mcpClient(base, {
       'x-gateway-s2s': signS2sHeader(SECRET),
       'x-inky-api-key': KEY_B,
       'x-inky-region': 'us',
+      'x-conduit-tool-tiers': 'read,admin',
     });
 
     const calls = await Promise.all([

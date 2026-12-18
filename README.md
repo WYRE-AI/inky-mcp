@@ -32,14 +32,19 @@ Copy `.env.example` for stdio / env mode. Generate a real `CONDUIT_S2S_SECRET` w
 
 ## Tool tiers
 
-Classification is recorded in [`tiers/inky-jev-tiers.json`](tiers/inky-jev-tiers.json) (`classified-jev`, model `jev-latest`, 2026-12-16). Runtime metadata matches those ratings (`wyre/tier` on each tool; `INKY_TOOL_TIERS` + `X-Conduit-Tool-Tiers` narrowing). Unclassified tools must not default to admin.
+Classification is recorded in [`tiers/inky-tool-tiers.json`](tiers/inky-tool-tiers.json) (`sec-reviewed`, [WYREAI-2289](https://linear.app/wyre-ai/issue/WYREAI-2289)). Runtime metadata matches (`wyre/tier` on each tool; `INKY_TOOL_TIERS` + `X-Conduit-Tool-Tiers` narrowing). Unclassified tools must not default to admin. PII and message-metadata reads are `admin`.
+
+| Tier | Tools |
+| --- | --- |
+| **read** | `inky_status`, `inky_teams_list`, `inky_teams_get`, `inky_teams_find`, `inky_usage_get`, `inky_usage_history`, `inky_statistics_get`, `inky_result_types_list` |
+| **admin** | `inky_test_connection`, `inky_billable_users_list`, `inky_messages_search`, `inky_threat_summary`, `inky_reported_mail_list`, `inky_reported_mail_get`, `inky_reported_mail_item_actions`, `inky_allow_list_list`, `inky_allow_list_get`, `inky_block_list_list`, `inky_block_list_get`, `inky_vips_list`, `inky_vips_get`, `inky_admins_list`, `inky_admins_get` |
 
 ## Out of scope (v1)
 
 - Write / remediation tools (`INKY_ENABLE_WRITE_TOOLS` later)
 - Partner HMAC `_integration` signing
 - Vendor-hosted MCP / GHCR publish from this PR
-- Conduit catalog entry (blocked until image + Jev tiers ship)
+- Conduit catalog entry (blocked until image + SEC tiers ship)
 
 ## License
 

@@ -139,10 +139,18 @@ describe('core billing / estate tools', () => {
   });
 
   it('surfaces INKY FORBIDDEN as a structured tool error', async () => {
-    const t = await connectClient(() => inkyError(403, 'FORBIDDEN', 'no messages.read'));
+    const t = await connectClient(() =>
+      inkyError(403, 'FORBIDDEN', 'no messages.read', {}, { permission: 'messages.read' }),
+    );
     const res = await t.call('inky_messages_search', { team_id: 't1' });
     expect(res.isError).toBe(true);
-    expect(res.json).toMatchObject({ error: { code: 'FORBIDDEN', http_status: 403 } });
+    expect(res.json).toMatchObject({
+      error: { source: 'inky_api', http_status: 403, message: 'INKY API request failed' },
+    });
+    expect(res.json?.error).not.toHaveProperty('code');
+    expect(res.json?.error).not.toHaveProperty('details');
+    expect(res.text).not.toContain('no messages.read');
+    expect(res.text).not.toContain('"permission"');
     await t.close();
   });
 });

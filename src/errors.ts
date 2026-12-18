@@ -4,7 +4,7 @@
  * the API key or request headers.
  */
 
-import { maskInkyKey } from "./utils/logger.js";
+import { logger, maskInkyKey } from "./utils/logger.js";
 
 export interface RateLimitInfo {
   limit?: number;
@@ -90,20 +90,28 @@ export function guidanceFor(code: string): string | undefined {
   return GUIDANCE[code];
 }
 
-/** Render any error as the text block a tool returns with isError: true. */
+/**
+ * Render any error as the text block a tool returns with isError: true.
+ * Upstream `code` and `details` stay server-side only (SEC L1).
+ */
 export function formatToolError(error: unknown): string {
   if (error instanceof InkyApiError) {
+    logger.warn("INKY API error (server-side details)", {
+      http_status: error.status,
+      code: error.code,
+      message: error.message,
+      guidance: guidanceFor(error.code),
+      request_id: error.requestId,
+      retry_after_seconds: error.retryAfterSeconds,
+      details: error.details,
+      rate_limit: error.rateLimit,
+    });
     const payload: Record<string, unknown> = {
       error: {
         source: "inky_api",
         http_status: error.status,
-        code: error.code,
-        message: error.message,
-        guidance: guidanceFor(error.code),
+        message: "INKY API request failed",
         request_id: error.requestId,
-        retry_after_seconds: error.retryAfterSeconds,
-        details: error.details,
-        rate_limit: error.rateLimit,
       },
     };
     return JSON.stringify(payload, null, 2);

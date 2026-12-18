@@ -20,7 +20,7 @@ export const SERVER_VERSION = '0.1.0';
 export interface CreateServerOptions {
   config: ServerConfig;
   resolveCredentials: CredentialResolver;
-  /** Enabled Conduit/Jev tiers for this server instance. Defaults to INKY_TOOL_TIERS. */
+  /** Enabled Conduit tiers for this server instance. Defaults to INKY_TOOL_TIERS. */
   enabledTiers?: ReadonlySet<ToolTier>;
   /** Test hook: inject fetch/sleep into the INKY client. */
   clientDeps?: ClientDeps;
@@ -31,7 +31,7 @@ const INSTRUCTIONS =
   'use inky_usage_get / inky_usage_history for billable mailbox counts, inky_teams_find for estate discovery, ' +
   'then optional beta reads (messages, statistics, reported mail, lists, VIPs, admins, billable users). ' +
   'Message bodies are never available; results are paged with next_cursor. No write or remediation tools. ' +
-  'Tool access tiers follow TypeSafe Jev (read vs admin for sensitive reads).';
+  'Tool access tiers are SEC-reviewed (read vs admin for PII and message-metadata reads).';
 
 export function createMcpServer(options: CreateServerOptions): McpServer {
   const { config, resolveCredentials, clientDeps } = options;

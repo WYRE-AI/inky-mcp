@@ -20,10 +20,12 @@ import {
 } from './lists.js';
 
 /**
- * Jev (TypeSafe jev-latest, 2026-12-16) ratings. Source of truth also in
- * tiers/inky-jev-tiers.json. Runtime filtering uses these values.
+ * SEC-reviewed tiers (WYREAI-2289). Source of truth also in
+ * tiers/inky-tool-tiers.json. Runtime filtering uses these values.
+ * PII / message-metadata reads are admin; unclassified tools must not
+ * default to admin.
  */
-export const JEV_TOOL_TIERS: Readonly<Record<string, ToolTier>> = {
+export const TOOL_TIERS: Readonly<Record<string, ToolTier>> = {
   inky_status: 'read',
   inky_test_connection: 'admin',
   inky_teams_list: 'read',
@@ -31,23 +33,36 @@ export const JEV_TOOL_TIERS: Readonly<Record<string, ToolTier>> = {
   inky_teams_find: 'read',
   inky_usage_get: 'read',
   inky_usage_history: 'read',
-  inky_billable_users_list: 'read',
+  inky_billable_users_list: 'admin',
   inky_messages_search: 'admin',
   inky_statistics_get: 'read',
   inky_threat_summary: 'admin',
-  inky_reported_mail_list: 'read',
+  inky_reported_mail_list: 'admin',
   inky_reported_mail_get: 'admin',
-  inky_reported_mail_item_actions: 'read',
-  inky_allow_list_list: 'read',
-  inky_allow_list_get: 'read',
-  inky_block_list_list: 'read',
-  inky_block_list_get: 'read',
-  inky_vips_list: 'read',
-  inky_vips_get: 'read',
+  inky_reported_mail_item_actions: 'admin',
+  inky_allow_list_list: 'admin',
+  inky_allow_list_get: 'admin',
+  inky_block_list_list: 'admin',
+  inky_block_list_get: 'admin',
+  inky_vips_list: 'admin',
+  inky_vips_get: 'admin',
   inky_admins_list: 'admin',
   inky_admins_get: 'admin',
   inky_result_types_list: 'read',
 };
+
+/** Tools that return PII or message metadata; must never be tiered read (WYREAI-2289). */
+export const PII_ADMIN_TOOLS = [
+  'inky_billable_users_list',
+  'inky_reported_mail_list',
+  'inky_reported_mail_item_actions',
+  'inky_allow_list_list',
+  'inky_allow_list_get',
+  'inky_block_list_list',
+  'inky_block_list_get',
+  'inky_vips_list',
+  'inky_vips_get',
+] as const;
 
 /** v1 read-only tool surface (design-docs/inky-connector.md + billable users). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- heterogeneous schemas in one registry
@@ -77,17 +92,17 @@ const UNTIERED: UntieredToolDefinition<any>[] = [
   resultTypesTool,
 ];
 
-function applyJevTiers(tools: UntieredToolDefinition[]): ToolDefinition[] {
+function applyToolTiers(tools: UntieredToolDefinition[]): ToolDefinition[] {
   return tools.map((tool) => {
-    const tier = JEV_TOOL_TIERS[tool.name];
+    const tier = TOOL_TIERS[tool.name];
     if (!tier) {
-      throw new Error(`Missing Jev tier for tool ${tool.name}; refuse to default to admin.`);
+      throw new Error(`Missing SEC tier for tool ${tool.name}; refuse to default to admin.`);
     }
     return { ...tool, tier };
   });
 }
 
-export const ALL_TOOLS: ToolDefinition[] = applyJevTiers(UNTIERED);
+export const ALL_TOOLS: ToolDefinition[] = applyToolTiers(UNTIERED);
 
 /** Tools enabled for the given Conduit tiers (empty set → no tools). */
 export function getTools(enabledTiers?: ReadonlySet<ToolTier>): ToolDefinition[] {
@@ -100,5 +115,5 @@ export function listToolNames(enabledTiers?: ReadonlySet<ToolTier>): string[] {
 }
 
 export function tierForTool(name: string): ToolTier | undefined {
-  return JEV_TOOL_TIERS[name];
+  return TOOL_TIERS[name];
 }

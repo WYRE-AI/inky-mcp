@@ -1,5 +1,5 @@
 # Multi-stage build for efficient container size (gorelo-mcp / foundu-mcp conventions)
-FROM node:22-alpine AS builder
+FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS builder
 
 ARG VERSION="unknown"
 ARG COMMIT_SHA="unknown"
@@ -14,7 +14,7 @@ COPY . .
 RUN npm run build
 RUN npm prune --omit=dev
 
-FROM node:22-alpine AS production
+FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS production
 
 RUN apk -U upgrade --no-cache
 

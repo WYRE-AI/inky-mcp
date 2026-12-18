@@ -5,10 +5,11 @@
  * accepted. INKY_TEST_BASE_URL is loopback-only for mocked tests.
  *
  * Tool tiers follow Conduit fleet conventions (foundu-mcp): INKY_TOOL_TIERS
- * plus optional X-Conduit-Tool-Tiers narrowing. Ratings come from TypeSafe Jev.
+ * plus optional X-Conduit-Tool-Tiers narrowing. Ratings are SEC-reviewed
+ * (WYREAI-2289); see tiers/inky-tool-tiers.json.
  */
 
-/** Jev / Conduit access tiers. v1 tools are all read-only; admin marks sensitive reads. */
+/** Conduit access tiers. v1 tools are all read-only; admin marks sensitive reads. */
 export type ToolTier = 'read' | 'admin';
 
 export const ALL_TIERS: readonly ToolTier[] = ['read', 'admin'];

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_TIERS, DEFAULT_TIERS, narrowTiers, parseToolTiers } from '../config.js';
-import { ALL_TOOLS, JEV_TOOL_TIERS, getTools, listToolNames } from '../tools/index.js';
+import { ALL_TOOLS, PII_ADMIN_TOOLS, TOOL_TIERS, getTools, listToolNames } from '../tools/index.js';
 import { signS2sHeader } from '../s2s-verify.js';
 import { loadConfig } from '../config.js';
 import { startHttpServer } from '../http.js';
@@ -18,9 +18,17 @@ const READ = [
   'inky_teams_find',
   'inky_usage_get',
   'inky_usage_history',
-  'inky_billable_users_list',
   'inky_statistics_get',
+  'inky_result_types_list',
+] as const;
+
+const ADMIN = [
+  'inky_test_connection',
+  'inky_billable_users_list',
+  'inky_messages_search',
+  'inky_threat_summary',
   'inky_reported_mail_list',
+  'inky_reported_mail_get',
   'inky_reported_mail_item_actions',
   'inky_allow_list_list',
   'inky_allow_list_get',
@@ -28,28 +36,26 @@ const READ = [
   'inky_block_list_get',
   'inky_vips_list',
   'inky_vips_get',
-  'inky_result_types_list',
-] as const;
-
-const ADMIN = [
-  'inky_test_connection',
-  'inky_messages_search',
-  'inky_threat_summary',
-  'inky_reported_mail_get',
   'inky_admins_list',
   'inky_admins_get',
 ] as const;
 
-describe('Jev runtime tiers', () => {
-  it('assigns every tool a Jev tier and never leaves one unclassified', () => {
+describe('SEC-reviewed runtime tiers', () => {
+  it('assigns every tool a SEC tier and never leaves one unclassified', () => {
     expect(ALL_TOOLS).toHaveLength(READ.length + ADMIN.length);
     for (const t of ALL_TOOLS) {
-      expect(JEV_TOOL_TIERS[t.name], t.name).toBe(t.tier);
+      expect(TOOL_TIERS[t.name], t.name).toBe(t.tier);
       expect(['read', 'admin']).toContain(t.tier);
-      expect(t.tier, t.name).not.toBe('pending-jev');
     }
-    for (const name of READ) expect(JEV_TOOL_TIERS[name]).toBe('read');
-    for (const name of ADMIN) expect(JEV_TOOL_TIERS[name]).toBe('admin');
+    for (const name of READ) expect(TOOL_TIERS[name]).toBe('read');
+    for (const name of ADMIN) expect(TOOL_TIERS[name]).toBe('admin');
+  });
+
+  it('keeps PII and message-metadata tools off the read tier (WYREAI-2289)', () => {
+    for (const name of PII_ADMIN_TOOLS) {
+      expect(TOOL_TIERS[name], name).toBe('admin');
+      expect(TOOL_TIERS[name], name).not.toBe('read');
+    }
   });
 
   it('filters tools by enabled tiers', () => {
@@ -115,6 +121,7 @@ describe('HTTP tier narrowing', () => {
     const names = listed.tools.map((t) => t.name).sort();
     expect(names).toEqual([...READ].sort());
     expect(names).not.toContain('inky_test_connection');
+    expect(names).not.toContain('inky_billable_users_list');
     expect(names).not.toContain('inky_messages_search');
     for (const tool of listed.tools) {
       expect(tool._meta?.['wyre/tier']).toBe('read');

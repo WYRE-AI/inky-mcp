@@ -1,257 +1,161 @@
 {
   "vendor": "inky",
   "pr": "https://github.com/WYRE-AI/inky-mcp/pull/1",
-  "status": "classified-jev",
-  "jev_model": "jev-latest",
-  "classified_at": "2026-12-16",
-  "method": "TypeSafe Jev (jev-latest) Choice over tool name + description only (read/write/admin). Runtime sidecar tiers match jev_tier. All tools remain read-only (no writes). Low-confidence ratings noted below; do not invent probabilities for tools where confidence was not supplied.",
-  "low_confidence": [
-    { "name": "inky_statistics_get", "jev_tier": "read", "jev_confidence": 0.26 },
-    { "name": "inky_allow_list_list", "jev_tier": "read", "jev_confidence": 0.34 },
-    { "name": "inky_reported_mail_get", "jev_tier": "admin", "jev_confidence": 0.37 },
-    { "name": "inky_reported_mail_item_actions", "jev_tier": "read", "jev_confidence": 0.4 },
-    { "name": "inky_status", "jev_tier": "read", "jev_confidence": 0.43 }
-  ],
+  "status": "sec-reviewed",
+  "source": "SEC-reviewed (WYREAI-2289)",
+  "reviewed_at": "2026-12-18",
+  "method": "SEC review of tool outputs: PII and message-metadata reads are admin; aggregate billing/estate/catalog reads stay read. All tools remain HTTP GET only (no writes). Runtime sidecar tiers match declared_tier.",
+  "linear": "https://linear.app/wyre-ai/issue/WYREAI-2289",
   "tools": [
     {
       "name": "inky_status",
       "description": "Show MCP server INKY configuration and unauthenticated GET /v1/status reachability.",
       "endpoint": "GET /v1/status",
       "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_confidence": 0.43,
-      "jev_match": true,
-      "jev_model": "jev-latest",
-      "note": "Low confidence (0.43)."
+      "note": "No tenant PII."
     },
     {
       "name": "inky_test_connection",
       "description": "Validate API key via GET /v1/me; report scope, permissions, expiry.",
       "endpoint": "GET /v1/me",
       "declared_tier": "admin",
-      "jev_tier": "admin",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "note": "Exposes key prefix and permission grants."
     },
     {
       "name": "inky_teams_list",
       "description": "List teams and organization nodes visible to the API key.",
       "endpoint": "GET /v1/teams",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "read"
     },
     {
       "name": "inky_teams_get",
       "description": "Get one team or organization node by team_id.",
       "endpoint": "GET /v1/teams/{team_id}",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "read"
     },
     {
       "name": "inky_teams_find",
       "description": "Client-side find teams by label, id, or protected domain.",
       "endpoint": "GET /v1/teams (client filter)",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "read"
     },
     {
       "name": "inky_usage_get",
       "description": "Current billable mailbox snapshot; estate-wide total_billable_mailboxes plus per-team counts.",
       "endpoint": "GET /v1/usage",
       "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "note": "Aggregate counts only; no mailbox identities."
     },
     {
       "name": "inky_usage_history",
       "description": "Daily billable mailbox history; do not concatenate daily_totals across pages.",
       "endpoint": "GET /v1/usage/history",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "read"
     },
     {
       "name": "inky_billable_users_list",
       "description": "Named users behind one team's billable count (PII); needs billable_users.read.",
       "endpoint": "GET /beta/teams/{team_id}/billable_users",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "Mailbox email and display name (PII). SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_messages_search",
       "description": "Search analysed inbound message records (beta; messages.read). No message bodies.",
       "endpoint": "GET /beta/teams/{team_id}/messages",
-      "declared_tier": "admin",
-      "jev_tier": "admin",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin"
     },
     {
       "name": "inky_statistics_get",
       "description": "Daily threat statistics for a team node (beta; statistics.read).",
       "endpoint": "GET /beta/teams/{team_id}/statistics*",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_confidence": 0.26,
-      "jev_match": true,
-      "jev_model": "jev-latest",
-      "note": "Low confidence (0.26)."
+      "declared_tier": "read"
     },
     {
       "name": "inky_threat_summary",
       "description": "Derived threat summary helper from statistics endpoints.",
       "endpoint": "GET /beta/teams/{team_id}/statistics* (derived)",
-      "declared_tier": "admin",
-      "jev_tier": "admin",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin"
     },
     {
       "name": "inky_reported_mail_list",
       "description": "List reported-mail investigation records (beta; reported_mail.read).",
       "endpoint": "GET /beta/teams/{team_id}/reported_mail",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "Reporter PII, comments, senders. SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_reported_mail_get",
       "description": "Get one reported-mail record.",
       "endpoint": "GET /beta/teams/{team_id}/reported_mail/{record_id}",
-      "declared_tier": "admin",
-      "jev_tier": "admin",
-      "jev_status": "ok",
-      "jev_confidence": 0.37,
-      "jev_match": true,
-      "jev_model": "jev-latest",
-      "note": "Low confidence (0.37)."
+      "declared_tier": "admin"
     },
     {
       "name": "inky_reported_mail_item_actions",
       "description": "Preview available actions for a reported-mail item (read-shaped; no apply/remediate).",
       "endpoint": "GET /beta/.../actions",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_confidence": 0.4,
-      "jev_match": true,
-      "jev_model": "jev-latest",
-      "note": "Low confidence (0.40)."
+      "declared_tier": "admin",
+      "note": "Previews allow/block criteria from a reported message; gated by reported_mail.remediate upstream. SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_allow_list_list",
       "description": "List allow-list rules (beta; allow_list.read).",
       "endpoint": "GET /beta/.../allow_list",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_confidence": 0.34,
-      "jev_match": true,
-      "jev_model": "jev-latest",
-      "note": "Low confidence (0.34)."
+      "declared_tier": "admin",
+      "note": "Sender emails/domains/URLs and user_email scoping. SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_allow_list_get",
       "description": "Get one allow-list rule.",
       "endpoint": "GET /beta/teams/{team_id}/allow_list/{entry_id}",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_block_list_list",
       "description": "List block-list rules (beta; block_list.read).",
       "endpoint": "GET /beta/.../block_list",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_block_list_get",
       "description": "Get one block-list rule.",
       "endpoint": "GET /beta/teams/{team_id}/block_list/{entry_id}",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_vips_list",
       "description": "List VIP spoofing-protection entries (beta; vips.read).",
       "endpoint": "GET /beta/.../vips",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "VIP names and emails (PII). SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_vips_get",
       "description": "Get one VIP entry.",
       "endpoint": "GET /beta/teams/{team_id}/vips/{entry_id}",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin",
+      "note": "SEC M1 / WYREAI-2289."
     },
     {
       "name": "inky_admins_list",
       "description": "List console admin grants (beta; admins.read).",
       "endpoint": "GET /beta/.../admins",
-      "declared_tier": "admin",
-      "jev_tier": "admin",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin"
     },
     {
       "name": "inky_admins_get",
       "description": "Get one admin grant on a team.",
       "endpoint": "GET /beta/teams/{team_id}/admins/{email}",
-      "declared_tier": "admin",
-      "jev_tier": "admin",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "admin"
     },
     {
       "name": "inky_result_types_list",
       "description": "Catalog of verdict codes used by allow/block lists.",
       "endpoint": "GET /beta/result_types",
-      "declared_tier": "read",
-      "jev_tier": "read",
-      "jev_status": "ok",
-      "jev_match": true,
-      "jev_model": "jev-latest"
+      "declared_tier": "read"
     }
   ]
 }

@@ -19,6 +19,8 @@ export interface ToolContext {
   /** Build a client for this call from the request-scoped credentials. */
   client(): InkyClient;
   config: ServerConfig;
+  /** HTTP request abort signal; aborted when the caller disconnects before the response finishes. */
+  signal?: AbortSignal;
 }
 
 /** Registered MCP tool: schema, SEC tier, and handler. */

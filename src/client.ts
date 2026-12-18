@@ -13,6 +13,7 @@ import type { InkyCredentials } from "./credentials.js";
 import {
   InkyApiError,
   MissingCredentialsError,
+  RequestAbortedError,
   RequestRejectedError,
   logSafeErrorCode,
   type RateLimitInfo,
@@ -36,11 +37,38 @@ export interface InkyResponse<T> {
   keyExpiresAt?: string;
 }
 
+/** Sleep that rejects with {@link RequestAbortedError} when `signal` aborts. */
+export type SleepFn = (ms: number, signal?: AbortSignal) => Promise<void>;
+
 /** Optional test hooks for {@link InkyClient}. */
 export interface ClientDeps {
   fetch?: typeof fetch;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: SleepFn;
   now?: () => number;
+  /** Cancel in-flight fetch and retry backoff when the HTTP caller disconnects. */
+  signal?: AbortSignal;
+}
+
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new RequestAbortedError());
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new RequestAbortedError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new RequestAbortedError();
 }
 
 const USER_AGENT = 'inky-mcp/0.1.0';
@@ -194,8 +222,9 @@ function isRetryable(error: InkyApiError): boolean {
 /** Read-only HTTP client for the INKY External API (GET only, no redirects). */
 export class InkyClient {
   private readonly fetchImpl: typeof fetch;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly sleep: SleepFn;
   private readonly now: () => number;
+  private readonly signal?: AbortSignal;
 
   constructor(
     private readonly credentials: InkyCredentials,
@@ -203,8 +232,9 @@ export class InkyClient {
     deps: ClientDeps = {},
   ) {
     this.fetchImpl = deps.fetch ?? fetch;
-    this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.sleep = deps.sleep ?? defaultSleep;
     this.now = deps.now ?? Date.now;
+    this.signal = deps.signal;
   }
 
   /** Configured INKY API origin for this client. */
@@ -247,10 +277,13 @@ export class InkyClient {
 
     let attempt = 0;
     for (;;) {
+      throwIfAborted(this.signal);
       try {
         return await this.once<T>(url, authenticated);
       } catch (error) {
+        if (error instanceof RequestAbortedError) throw error;
         if (!(error instanceof InkyApiError) || !isRetryable(error) || attempt >= this.config.maxRetries) throw error;
+        throwIfAborted(this.signal);
         const waitSeconds = error.retryAfterSeconds;
         if (waitSeconds !== undefined && waitSeconds > this.config.maxRetryWaitSeconds) throw error;
         const backoffMs = waitSeconds !== undefined ? waitSeconds * 1000 : 500 * 2 ** attempt + Math.floor(Math.random() * 250);
@@ -262,7 +295,7 @@ export class InkyClient {
           attempt,
           waitMs: backoffMs,
         });
-        await this.sleep(backoffMs);
+        await this.sleep(backoffMs, this.signal);
       }
     }
   }
@@ -274,14 +307,19 @@ export class InkyClient {
 
     const started = this.now();
     let response: Response;
+    const timeoutSignal = AbortSignal.timeout(this.config.timeoutMs);
+    const signal = this.signal ? AbortSignal.any([timeoutSignal, this.signal]) : timeoutSignal;
     try {
       response = await this.fetchImpl(url, {
         method: "GET",
         headers,
         redirect: "manual",
-        signal: AbortSignal.timeout(this.config.timeoutMs),
+        signal,
       });
     } catch (error) {
+      if (error instanceof RequestAbortedError || this.signal?.aborted) {
+        throw error instanceof RequestAbortedError ? error : new RequestAbortedError();
+      }
       const name = (error as Error)?.name;
       if (name === "TimeoutError" || name === "AbortError") {
         throw new InkyApiError({
@@ -330,6 +368,9 @@ export class InkyClient {
           rateLimit: error.rateLimit ?? rateLimit,
           endpoint: error.endpoint ?? endpoint,
         });
+      }
+      if (error instanceof RequestAbortedError || this.signal?.aborted) {
+        throw error instanceof RequestAbortedError ? error : new RequestAbortedError();
       }
       const name = (error as Error)?.name;
       if (name === "TimeoutError" || name === "AbortError") {

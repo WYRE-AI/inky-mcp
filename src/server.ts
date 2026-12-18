@@ -8,7 +8,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { parseToolTiers, type ServerConfig, type ToolTier } from './config.js';
 import type { CredentialResolver } from './credentials.js';
-import { formatToolError, InkyApiError, logSafeErrorCode } from './errors.js';
+import { formatToolError, InkyApiError, logSafeErrorCode, RequestAbortedError } from './errors.js';
 import { InkyClient, type ClientDeps } from './client.js';
 import { logger } from './utils/logger.js';
 import { fitToBudget, type ToolContext } from './tools/common.js';
@@ -27,6 +27,8 @@ export interface CreateServerOptions {
   enabledTiers?: ReadonlySet<ToolTier>;
   /** Test hook: inject fetch/sleep into the INKY client. */
   clientDeps?: ClientDeps;
+  /** Abort in-flight INKY reads when the HTTP caller disconnects. */
+  abortSignal?: AbortSignal;
 }
 
 const INSTRUCTIONS =
@@ -41,7 +43,7 @@ const INSTRUCTIONS =
  * In gateway mode, create one instance per HTTP request.
  */
 export function createMcpServer(options: CreateServerOptions): McpServer {
-  const { config, resolveCredentials, clientDeps } = options;
+  const { config, resolveCredentials, clientDeps, abortSignal } = options;
   const enabledTiers = options.enabledTiers ?? parseToolTiers(process.env.INKY_TOOL_TIERS);
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -50,7 +52,12 @@ export function createMcpServer(options: CreateServerOptions): McpServer {
 
   const ctx: ToolContext = {
     config,
-    client: () => new InkyClient(resolveCredentials(), config, clientDeps),
+    signal: abortSignal,
+    client: () =>
+      new InkyClient(resolveCredentials(), config, {
+        ...clientDeps,
+        signal: abortSignal ?? clientDeps?.signal,
+      }),
   };
 
   for (const tool of getTools(enabledTiers)) {
@@ -78,6 +85,10 @@ export function createMcpServer(options: CreateServerOptions): McpServer {
           logger.debug('Tool call ok', { tool: tool.name, tier: tool.tier, ms: Date.now() - started });
           return { content: [{ type: 'text', text: fitToBudget(result, config.maxOutputChars) }] };
         } catch (error) {
+          if (error instanceof RequestAbortedError) {
+            logger.debug('Tool call aborted', { tool: tool.name, tier: tool.tier, ms: Date.now() - started });
+            return { content: [{ type: 'text', text: formatToolError(error) }], isError: true };
+          }
           const rawCode =
             error instanceof InkyApiError
               ? error.code

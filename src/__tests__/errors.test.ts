@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { InkyApiError, formatToolError } from '../errors.js';
+import { InkyApiError, RequestAbortedError, formatToolError } from '../errors.js';
 
 describe('formatToolError', () => {
   it('omits upstream code and details from the client payload (SEC L1)', () => {
@@ -94,5 +94,21 @@ describe('formatToolError', () => {
     expect(parsed.error).not.toHaveProperty('code');
     expect(text).not.toContain('RESPONSE_TOO_LARGE');
     expect(text).not.toContain('9000000');
+  });
+
+  it('does not log a caller abort as an upstream INKY API error', () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const text = formatToolError(new RequestAbortedError());
+    const logged = warn.mock.calls.map((c) => c.join(' ')).join('\n');
+    warn.mockRestore();
+
+    const parsed = JSON.parse(text) as { error: Record<string, unknown> };
+    expect(parsed.error).toEqual({
+      source: 'inky_mcp',
+      code: 'ABORTED',
+      message: 'Request cancelled because the HTTP caller disconnected.',
+    });
+    expect(logged).not.toContain('INKY API error');
+    expect(logged).not.toContain('inky_api');
   });
 });

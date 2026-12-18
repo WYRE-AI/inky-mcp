@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InkyClient, buildPath, encodeSegment, logSafeErrorCode, logSafePath } from '../client.js';
-import { InkyApiError, MissingCredentialsError, RequestRejectedError } from '../errors.js';
+import { InkyApiError, MissingCredentialsError, RequestAbortedError, RequestRejectedError } from '../errors.js';
 import { EU_CREDS, TEST_KEY, mockFetch, testConfig } from './helpers.js';
 
 describe('path encoding', () => {
@@ -165,6 +165,90 @@ describe('InkyClient', () => {
       requestId: 'req-ra',
     } satisfies Partial<InkyApiError>);
     expect(sleeps).toHaveLength(0);
+  });
+
+  it('aborts mid-fetch when the request signal fires and does not retry', async () => {
+    const ac = new AbortController();
+    let fetchStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      fetchStarted = resolve;
+    });
+    let attempts = 0;
+    const fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      attempts += 1;
+      fetchStarted();
+      const signal = init?.signal;
+      await new Promise<never>((_resolve, reject) => {
+        if (signal?.aborted) {
+          reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+          return;
+        }
+        signal?.addEventListener(
+          'abort',
+          () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+          { once: true },
+        );
+      });
+      return new Response('{}');
+    }) as typeof globalThis.fetch;
+
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 3 }), {
+      fetch,
+      signal: ac.signal,
+      sleep: async () => {
+        throw new Error('sleep must not run after mid-fetch abort');
+      },
+    });
+    const pending = client.get('/v1/me');
+    await started;
+    ac.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestAbortedError);
+    expect(attempts).toBe(1);
+  });
+
+  it('aborts during backoff and does not start another attempt', async () => {
+    const ac = new AbortController();
+    let attempts = 0;
+    const fetch = (async () => {
+      attempts += 1;
+      return new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'slow down' } }), {
+        status: 429,
+        headers: { 'content-type': 'application/json', 'retry-after': '60' },
+      });
+    }) as typeof globalThis.fetch;
+
+    let sleepStarted!: () => void;
+    const inBackoff = new Promise<void>((resolve) => {
+      sleepStarted = resolve;
+    });
+    const client = new InkyClient(EU_CREDS, testConfig({ maxRetries: 3, maxRetryWaitSeconds: 120 }), {
+      fetch,
+      signal: ac.signal,
+      sleep: async (_ms, signal) => {
+        sleepStarted();
+        await new Promise<void>((resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new RequestAbortedError());
+            return;
+          }
+          const timer = setTimeout(resolve, 60_000);
+          signal?.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              reject(new RequestAbortedError());
+            },
+            { once: true },
+          );
+        });
+      },
+    });
+    const pending = client.get('/v1/usage');
+    await inBackoff;
+    expect(attempts).toBe(1);
+    ac.abort();
+    await expect(pending).rejects.toBeInstanceOf(RequestAbortedError);
+    expect(attempts).toBe(1);
   });
 });
 

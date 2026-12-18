@@ -307,17 +307,33 @@ export async function startHttpServer(options: HttpOptions): Promise<HttpServer>
       });
     }
 
+    // Cancel in-flight INKY reads/retries when the caller disconnects before
+    // the response finishes — do not keep consuming the tenant's upstream budget.
+    const requestAbort = new AbortController();
+    let responseFinished = false;
+    res.once('finish', () => {
+      responseFinished = true;
+    });
+    const abortIfCallerGone = () => {
+      if (!responseFinished && !requestAbort.signal.aborted) {
+        requestAbort.abort();
+      }
+    };
+
     const server = createMcpServer({
       config,
       resolveCredentials: resolver,
       enabledTiers,
       clientDeps,
+      abortSignal: requestAbort.signal,
     });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     });
+    req.on('close', abortIfCallerGone);
     res.on('close', () => {
+      abortIfCallerGone();
       void transport.close();
       void server.close();
     });

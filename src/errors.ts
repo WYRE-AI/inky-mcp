@@ -76,6 +76,14 @@ export class RequestRejectedError extends Error {
   }
 }
 
+/** Raised when the HTTP caller disconnects mid-flight (not an upstream failure). */
+export class RequestAbortedError extends Error {
+  constructor(message = "Request cancelled because the HTTP caller disconnected.") {
+    super(message);
+    this.name = "RequestAbortedError";
+  }
+}
+
 const GUIDANCE: Record<string, string> = {
   MISSING_API_KEY: "No API key was sent. Configure INKY_API_KEY (stdio/env mode) or the X-Inky-Api-Key gateway header.",
   INVALID_API_KEY:
@@ -130,6 +138,14 @@ function sha256_16(value: unknown): string | undefined {
  * message or details (which may contain customer PII).
  */
 export function formatToolError(error: unknown): string {
+  if (error instanceof RequestAbortedError) {
+    // Caller gone — not an upstream failure; do not log as an INKY API error.
+    return JSON.stringify(
+      { error: { source: "inky_mcp", code: "ABORTED", message: error.message } },
+      null,
+      2,
+    );
+  }
   if (error instanceof InkyApiError) {
     logger.warn("INKY API error", {
       http_status: error.status,

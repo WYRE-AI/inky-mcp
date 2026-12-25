@@ -49,7 +49,7 @@ ENV MCP_HTTP_HOST=0.0.0.0
 ENV AUTH_MODE=gateway
 ENV INKY_TOOL_TIERS=read,admin
 
-CMD ["node", "dist/http.js"]
+CMD ["node", "dist/index.js"]
 
 ARG VERSION="unknown"
 ARG COMMIT_SHA="unknown"

@@ -1,0 +1,67 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.WYRE-AI/inky-mcp",
+  "title": "INKY Phish Fence",
+  "description": "Read-only MCP server for the INKY Phish Fence External API: usage, billing, and teams.",
+  "repository": {
+    "url": "https://github.com/WYRE-AI/inky-mcp",
+    "source": "github"
+  },
+  "version": "0.0.0",
+  "websiteUrl": "https://github.com/WYRE-AI/inky-mcp",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/wyre-ai/inky-mcp:0.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "INKY_API_KEY",
+          "description": "INKY Phish Fence organization API key (Admin Center > API Keys). Starts with inky_ext_.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "INKY_REGION",
+          "description": "Region of your INKY account: us or eu. A key only works in its own region.",
+          "isRequired": false,
+          "default": "us",
+          "format": "string"
+        },
+        {
+          "name": "INKY_TOOL_TIERS",
+          "description": "Comma-separated tool tiers: read, admin. Default read,admin. X-Conduit-Tool-Tiers can only narrow this set.",
+          "isRequired": false,
+          "default": "read,admin",
+          "format": "string"
+        },
+        {
+          "name": "MCP_TRANSPORT",
+          "description": "Set to 'stdio' for local CLI use; the image defaults to 'http' for gateway hosting.",
+          "isRequired": true,
+          "default": "stdio",
+          "format": "string",
+          "value": "stdio"
+        },
+        {
+          "name": "AUTH_MODE",
+          "description": "Credential source: 'env' reads INKY_API_KEY locally; 'gateway' expects X-Inky-* headers from the WYRE MCP Gateway.",
+          "isRequired": true,
+          "default": "env",
+          "format": "string",
+          "value": "env"
+        },
+        {
+          "name": "LOG_LEVEL",
+          "description": "Log verbosity: debug, info, warn, error",
+          "isRequired": false,
+          "default": "info",
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

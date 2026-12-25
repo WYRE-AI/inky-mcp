@@ -36,8 +36,10 @@ USER inky
 
 EXPOSE 8080
 
+# Transport-aware: stdio mode has no HTTP listener, so the probe passes;
+# http mode (image default ENV MCP_TRANSPORT=http) keeps the /health probe.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1
+  CMD /bin/sh -c '[ "$(printf '%s' "${MCP_TRANSPORT:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" = "stdio" ] || wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1'
 
 # 0.0.0.0 is safe here only because startup refuses to listen without a real
 # CONDUIT_S2S_SECRET. AUTH_MODE=gateway never falls back to image env credentials.
